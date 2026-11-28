@@ -374,8 +374,15 @@ def train(
   split: Split, tokenizer: Tokenizer, config: AgatheConfig, *, steps: int
 ) -> tuple[AgatheModel, History]:
   """Learn from split.train; history is checked on split.holdout, if any (see `fit`)."""
-  model = start(tokenizer, config)
-  ids = stream(split.train, tokenizer)
+  return continue_training(start(tokenizer, config), split, steps=steps)
+
+
+def continue_training(
+  model: AgatheModel, split: Split, *, steps: int
+) -> tuple[AgatheModel, History]:
+  """Continue next-token training from the supplied weights and tokenizer."""
+  config = model.config
+  ids = stream(split.train, model.tokenizer)
   offsets = torch.arange(config.context + 1)
   last_start = max(len(ids) - config.context - 1, 1)
   # Dropout draws from the global generator.

@@ -33,6 +33,8 @@ from agavus.model.bundle import BUNDLE_FILE, local_texts, read_bundle, with_loca
 from agavus.model.chat_eval import run_eval_chat
 from agavus.model.checkpoint import load_checkpoint
 from agavus.model.data import Split, load_articles, load_case_texts, split_articles
+from agavus.model.dialogues.cli import run_dialogues
+from agavus.model.dialogues.prose import run_prose
 from agavus.model.extra import fetch_wikipedia, save_wikipedia, without_leaks
 from agavus.model.federal import fetch_federal
 from agavus.model.law_search import SEARCH_FILE, build_index, index_counts
@@ -283,17 +285,19 @@ def run_recall(arguments: list[str]) -> int:
   parser.add_argument("--limit", type=int, default=200)
   parser.add_argument("--prompt", type=int, default=64, help="prompt characters")
   parser.add_argument("--answer", type=int, default=64, help="answer characters")
+  parser.add_argument("--bundle", type=Path, default=data_dir / BUNDLE_FILE)
   parser.add_argument("--tokenizer", type=Path, default=data_dir / TOKENIZER_FILE)
   options = parser.parse_args(arguments)
   torch.set_num_threads(THREADS)
   try:
-    model = load_checkpoint(options.run, data_dir / BUNDLE_FILE, options.tokenizer, data_dir)
-    split = split_articles(read_bundle(data_dir / BUNDLE_FILE).statutes)
+    model = load_checkpoint(options.run, options.bundle, options.tokenizer, data_dir)
+    bundle = read_bundle(options.bundle)
+    split = split_articles(bundle.statutes)
   except (OSError, ValueError) as error:
     print(f"lab: recall failed: {error}")
     return 1
   if options.set == "djen":
-    texts = load_case_texts(data_dir)
+    texts = bundle.extras.get("djen") or load_case_texts(data_dir)
   else:
     texts = split.train if options.set == "train" else split.holdout
   found = recall(
@@ -397,6 +401,7 @@ def run_sft(arguments: list[str]) -> int:
   parser.add_argument("--device", default="cpu", help="cpu, cuda, ...")
   parser.add_argument("--bf16", action="store_true", help="bfloat16 mixed precision")
   parser.add_argument("--tokenizer", type=Path, default=data_dir / TOKENIZER_FILE)
+  parser.add_argument("--bundle", type=Path, default=data_dir / BUNDLE_FILE)
   parser.add_argument("--train", type=Path, default=data_dir / SFT_DIR / "rules-train.jsonl")
   parser.add_argument("--eval", type=Path, default=data_dir / SFT_DIR / "rules-eval.jsonl")
   options = parser.parse_args(arguments)
@@ -404,7 +409,7 @@ def run_sft(arguments: list[str]) -> int:
     parser.error("--steps, --batch and --rate must be positive")
   torch.set_num_threads(THREADS)
   try:
-    base = load_checkpoint(options.run, data_dir / BUNDLE_FILE, options.tokenizer, data_dir)
+    base = load_checkpoint(options.run, options.bundle, options.tokenizer, data_dir)
     record = json.loads((options.run / "run.json").read_bytes())
     train_set = load_conversations(options.train)
     held_out = load_conversations(options.eval)
@@ -441,6 +446,8 @@ def main(arguments: list[str]) -> int:
     "bpe": lambda _: run_bpe(),
     "agathe": run_agathe,
     "chat": serve,
+    "dialogues": run_dialogues,
+    "dialogue-prose": run_prose,
     "eval-chat": run_eval_chat,
     "eval-quotes": run_eval_quotes,
     "recall": run_recall,

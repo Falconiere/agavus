@@ -1,0 +1,32 @@
+dev|22|constatada a prática|O que são medidas protetivas de urgência contra o agressor? Cite a parte que mostra em que consistem.
+dev|19|a requerimento|Qual trecho da Lei Maria da Penha diz quem pode pedir a medida protetiva?
+dev|21|notificada|Na Lei Maria da Penha, onde está a regra sobre avisar a ofendida da saída do agressor da prisão?
+dev|24|proteção patrimonial|Qual parte da Lei Maria da Penha trata da proteção dos bens da mulher?
+train|28|defensoria pública|Quero ler sobre acesso à Defensoria na Lei Maria da Penha.
+train|27|advogado|Qual trecho trata do acompanhamento por advogado nos atos processuais?
+train|26|caberá ao ministério público|Na Lei Maria da Penha, onde estão as atribuições do Ministério Público?
+test|1|cria mecanismos|Que trecho apresenta a finalidade da Lei Maria da Penha?
+test|2|toda mulher|Onde a Lei Maria da Penha fala dos direitos da mulher independentemente de renda e religião?
+test|3|condições para o exercício|Qual trecho traz os direitos que devem ser assegurados às mulheres?
+test|4|fins sociais|O que deve ser considerado ao interpretar a Lei Maria da Penha?
+test|5|ação ou omissão|Qual é a definição legal de violência doméstica e familiar contra a mulher?
+test|6|direitos humanos|Como a Lei Maria da Penha relaciona a violência doméstica aos direitos humanos?
+test|7|violência patrimonial|Onde a lei descreve o que caracteriza a violência patrimonial?
+test|8|conjunto articulado|Como a lei descreve a articulação das políticas de combate à violência doméstica?
+test|9|assistência à mulher|Em que trecho se prevê assistência à mulher em situação de violência doméstica?
+test|10|providências legais|O que cabe à autoridade policial quando há iminência de violência doméstica?
+test|10-A|atendimento policial e pericial|Onde está o direito ao atendimento policial especializado da mulher em situação de violência doméstica?
+test|11|transporte|Qual trecho fala em oferecer transporte para abrigo ou local seguro?
+test|12|registro da ocorrência|Após o registro de violência doméstica, que providências a lei prevê para a polícia?
+test|12-A|delegacias especializadas|Onde a Lei Maria da Penha fala da prioridade para criar delegacias especializadas?
+test|13|códigos de processo|Que normas processuais a Lei Maria da Penha diz que podem ser aplicadas?
+test|14|competência cível e criminal|Qual a competência dos Juizados de Violência Doméstica e Familiar contra a Mulher?
+test|14-A|dissolução de união estável|Onde diz que a ofendida pode propor a dissolução da união estável no juizado especializado?
+test|15|por opção da ofendida|Quais juizados a mulher pode escolher para os processos cíveis regidos pela Lei Maria da Penha?
+test|17|cesta básica|Que trecho trata da aplicação de penas de cesta básica em casos de violência doméstica?
+test|17-A|sigilo|Qual parte da Lei Maria da Penha fala do sigilo do nome da ofendida?
+test|18|prazo de 48|Qual prazo a lei dá ao juiz depois de receber o expediente com o pedido da ofendida?
+test|23|encaminhar a ofendida|Qual trecho prevê encaminhar a mulher e os dependentes a um programa de proteção?
+test|29|multidisciplinar|Que equipe pode compor o juizado de violência doméstica?
+test|30|subsídios|Que função a lei atribui à equipe multidisciplinar do juizado?
+test|38|estatísticas|O que a Lei Maria da Penha estabelece sobre estatísticas de violência doméstica?

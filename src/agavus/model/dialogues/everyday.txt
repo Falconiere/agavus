@@ -1,0 +1,113 @@
+dev|Consegui trocar um livro por outro na feira de troca aqui do bairro.|feira de troca|Que achado! Na feira de troca, uma coisa que estava parada ganha uso com outra pessoa.|oito horas|meio-dia
+dev|Uai, fiz pão de queijo com minha vó hoje e sobrou até pro café da tarde.|pão de queijo|Bom demais! Pão de queijo quentinho com café tem gosto de tarde em família.|nove horas|duas da tarde
+dev|Minha vizinha puxou uma roda de coco e até eu entrei na dança.|roda de coco|Que massa! Na roda de coco, a dança e as palmas ajudam a marcar o ritmo.|dez horas|três da tarde
+dev|Montei um varal de fotos no corredor com barbante e pregador.|varal de fotos|Ficou com a sua cara! O varal de fotos deixa lembranças à vista e dá pra trocar as imagens.|onze horas|quatro da tarde
+dev|Guri, ganhei minha primeira partida de bocha com meu tio!|bocha|Bah, que estreia! Na bocha, chegar pertinho da bolinha menor faz toda a diferença.|meio-dia|cinco da tarde
+train|Levei meus temperos pra trocar mudas com a vizinhança.|troca de mudas|Que ideia boa! Na troca de mudas cada pessoa leva uma plantinha e volta com outra.|duas da tarde|oito horas
+train|Aprendi a dobrar o lençol de elástico e ele finalmente coube na gaveta.|lençol de elástico|Que alívio! Os cantos com elástico seguram o lençol no colchão e dão trabalho na hora de dobrar.|três da tarde|nove horas
+train|Juntei a turma pra fazer uma colcha de retalhos de camisetas antigas.|colcha de retalhos|Cada pedacinho da colcha de retalhos pode carregar uma lembrança da turma.|quatro da tarde|dez horas
+train|Uma amiga me levou a uma sessão de cinema ao ar livre na praça.|cinema ao ar livre|Ver o filme numa tela na praça deve ter dado outro clima à sessão!|cinco da tarde|onze horas
+train|Hoje consegui tocar o primeiro acorde no cavaquinho.|cavaquinho|Aí sim! O cavaquinho é pequeno, tem quatro cordas e faz bonito numa roda de samba.|oito horas|meio-dia
+train|Eu e meu irmão montamos um carrinho de rolimã.|carrinho de rolimã|Que parceria! O carrinho de rolimã desce a ladeira sobre rodinhas de rolamento.|nove horas|duas da tarde
+train|Consegui remendar a alça da minha mochila em vez de jogar fora.|remendo|Boa! Um remendo reforça a parte estragada e ainda prolonga a vida da mochila.|dez horas|três da tarde
+train|Ganhei um ramo de manjericão e já virou molho do almoço.|manjericão|Esse cheirinho muda o almoço todo! Manjericão é uma erva aromática que combina com tomate.|onze horas|quatro da tarde
+test|Pintei meu primeiro painel num mutirão autorizado da escola.|pintura mural|Que estreia! Uma pintura mural transforma a parede numa obra que todo mundo pode ver.|meio-dia|cinco da tarde
+test|Terminei um cachecol de tricô pro meu pai bem no dia do aniversário.|tricô|Feito na hora certa! No tricô, o fio vira tecido com pontos feitos em agulhas.|duas da tarde|oito horas
+test|Vendi meu primeiro zine na banca da pracinha.|zine|Que conquista! Um zine é uma publicação independente que dá espaço às ideias de quem faz.|três da tarde|nove horas
+test|Meu avô me ajudou a revelar uma foto numa lata de biscoito adaptada.|câmera de orifício|Que experiência! A câmera de orifício forma a imagem com luz passando por um furinho.|quatro da tarde|dez horas
+test|Fui à roda de choro e fiquei encantada com o bandolim.|roda de choro|Que programa gostoso! Na roda de choro, os instrumentos conversam pela melodia e pelo ritmo.|cinco da tarde|onze horas
+test|As crianças fizeram um teatro de sombras com a lanterna do celular.|teatro de sombras|Uma lanterna já muda tudo! No teatro de sombras, as silhuetas dão vida à história.|oito horas|meio-dia
+test|Aprendi a bordar uma flor no bolso da calça.|bordado|Uma flor muda a peça toda! O bordado forma desenhos com linha e agulha no tecido.|nove horas|duas da tarde
+test|Fiz meu primeiro vaso na aula de cerâmica.|cerâmica|Deve ter sido uma alegria! Na cerâmica, a argila ganha forma e endurece com a queima.|dez horas|três da tarde
+test|O pessoal da rua montou uma geladeira cheia de livros pra emprestar.|geladeira literária|Que ideia boa! Uma geladeira literária reaproveita o móvel como estante comunitária.|onze horas|quatro da tarde
+test|Usei folhas caídas pra fazer uma colagem com minha afilhada.|colagem|Que jeito bonito de aproveitar as folhas! A colagem reúne materiais diferentes numa imagem.|meio-dia|cinco da tarde
+test|Hoje fiz uma gravura com uma bandeja de isopor reaproveitada.|gravura|Dá gosto ver a primeira impressão! Na gravura, a imagem passa da matriz para o papel.|duas da tarde|oito horas
+test|Pendurei meu primeiro móbile na janela e o vento já fez o resto.|móbile|Que efeito bonito! Um móbile é feito de peças suspensas que se movem.|três da tarde|nove horas
+test|Levei meu caderno pro parque e desenhei olhando as árvores.|desenho de observação|Que pausa boa! No desenho de observação, a gente repara nas formas que estão à nossa frente.|quatro da tarde|dez horas
+test|Fiz um retrato usando só recortes de revista.|fotomontagem|Que invenção! A fotomontagem combina pedaços de imagens para criar outra.|cinco da tarde|onze horas
+test|Imprimi meu desenho numa camiseta usando uma tela emprestada.|serigrafia|A primeira camiseta dá orgulho! Na serigrafia, a tinta atravessa a tela para formar a estampa.|oito horas|meio-dia
+test|Ontem dancei quadrilha com a turma do trabalho na festa do bairro.|quadrilha|Que animação! Na quadrilha de festa junina, os pares seguem os passos anunciados.|nove horas|duas da tarde
+test|Aprendi um passo novo de frevo com minha prima.|frevo|Haja energia! O frevo tem música acelerada e passos cheios de movimento.|dez horas|três da tarde
+test|O ensaio do maracatu passou na minha rua e eu acompanhei a batida.|maracatu|Os tambores chamam mesmo! A percussão tem um papel marcante no maracatu.|onze horas|quatro da tarde
+test|Soltei a voz pela primeira vez no coral comunitário.|coral|Que coragem boa! Num coral, vozes diferentes se juntam pra cantar.|meio-dia|cinco da tarde
+test|Contei um causo no sarau e até gente que eu não conhecia aplaudiu.|sarau|Que recepção bonita! Um sarau reúne pessoas para compartilhar música, poesia e histórias.|duas da tarde|oito horas
+test|Achei um folheto de cordel na feira e li em voz alta pro meu irmão.|cordel|Que leitura gostosa! O cordel conta histórias em versos, muitas vezes com rima.|três da tarde|nove horas
+test|Fiz a sonoplastia da peça da escola com potes da cozinha.|sonoplastia|Que criatividade! A sonoplastia usa sons pra dar ambiente e ritmo à cena.|quatro da tarde|dez horas
+test|Bati palma fora de hora no ensaio e acabei aprendendo a contar o compasso.|compasso musical|Faz parte! O compasso musical organiza as batidas em grupos.|cinco da tarde|onze horas
+test|Montei uma playlist só com as músicas que minha tia lembra do rádio.|playlist|Que presente carinhoso! Uma playlist junta músicas numa sequência escolhida.|oito horas|meio-dia
+test|Gravei com meu amigo um episódio sobre os sons do bairro.|podcast|Que pauta diferente! Um podcast organiza conversas ou histórias em episódios de áudio.|nove horas|duas da tarde
+test|Ontem li minhas falas na leitura dramática do bairro.|leitura dramática|Que estreia! Uma leitura dramática dá vida ao texto pelo jeito de falar.|dez horas|três da tarde
+test|Tirei meu primeiro som direitinho de uma flauta doce.|flauta doce|Aí sim! Na flauta doce, o sopro e os dedos nos furos mudam as notas.|onze horas|quatro da tarde
+test|Aprendi a marcar o ritmo no pandeiro sem perder a conversa.|pandeiro|Que coordenação! O pandeiro combina a pele e as platinelas para marcar o ritmo.|meio-dia|cinco da tarde
+test|Fiz um ganzá com material reaproveitado para a apresentação.|ganzá|Que capricho! O ganzá é uma peça de percussão que faz som ao ser sacudida.|duas da tarde|oito horas
+test|Hoje aprendi uma cantiga de roda que a minha mãe cantava quando pequena.|cantiga de roda|Que lembrança boa! A cantiga de roda junta brincadeira, canto e movimento.|três da tarde|nove horas
+test|Nosso feijão germinou no algodão da sala.|germinação|Dá vontade de acompanhar todo dia! A germinação é o começo do desenvolvimento da semente.|quatro da tarde|dez horas
+test|A turma colheu a primeira alface da horta comunitária.|horta comunitária|Que conquista coletiva! Na horta comunitária, a vizinhança divide o cuidado com o cultivo.|cinco da tarde|onze horas
+test|Minha composteira começou a transformar cascas em adubo.|compostagem|Que bom ver o ciclo acontecendo! A compostagem transforma restos orgânicos em adubo.|oito horas|meio-dia
+test|Usei folhas secas pra proteger a terra do canteiro.|cobertura morta|Boa ideia! A cobertura morta ajuda a proteger o solo e conservar a umidade.|nove horas|duas da tarde
+test|Arrumei um cantinho na varanda e consegui manter minha primeira samambaia.|samambaia|Que cantinho gostoso! A samambaia é uma planta de folhagem comprida e cheia de divisões.|dez horas|três da tarde
+test|Percebi um beija-flor fazendo visitas ao jardim da escola.|polinização|Que visita especial! Ao passar de flor em flor, ele pode ajudar na polinização.|onze horas|quatro da tarde
+test|Montei um pequeno jardim dentro de um vidro.|terrário|Que bonito! Um terrário é um pequeno ambiente com plantas montado num recipiente.|meio-dia|cinco da tarde
+test|Fiz um desenho de cada ave que vi na trilha.|observação de aves|Que diário diferente! A observação de aves começa reparando no canto, nas cores e no jeito de voar.|duas da tarde|oito horas
+test|Vi a Lua bem de perto no telescópio da praça.|telescópio|Deve ter sido marcante! O telescópio reúne luz para mostrar objetos distantes com mais detalhe.|três da tarde|nove horas
+test|A escola instalou um pluviômetro e a turma ficou esperando a chuva.|pluviômetro|Agora a curiosidade tem medida! O pluviômetro coleta a chuva para medir quanto caiu.|quatro da tarde|dez horas
+test|Usei a sombra de uma vareta pra acompanhar a passagem da tarde.|relógio de sol|Que descoberta boa! O relógio de sol indica a hora pela posição da sombra.|cinco da tarde|onze horas
+test|Consegui achar o norte com a bússola da minha tia.|bússola|Boa! A agulha da bússola se orienta pelo campo magnético da Terra.|oito horas|meio-dia
+test|Na praia vi a faixa de areia mudar bastante ao longo do dia.|maré|É bonito acompanhar! A maré faz o nível do mar subir e descer ao longo do tempo.|nove horas|duas da tarde
+test|Reparei que as gotinhas apareceram do lado de fora do copo gelado.|condensação|Parece mágica! A condensação acontece quando o vapor de água no ar vira gotinhas.|dez horas|três da tarde
+test|Misturei luzes coloridas numa oficina e fiquei surpresa com o resultado.|mistura de luzes|Que experiência legal! Na mistura de luzes, as cores somadas podem produzir outra cor.|onze horas|quatro da tarde
+test|Meu bolo cresceu direitinho pela primeira vez.|fermento|Que alegria tirar o bolo do forno! O fermento ajuda a massa a crescer formando gás.|meio-dia|cinco da tarde
+test|Acertei o ponto do brigadeiro e finalmente consegui enrolar sem grudar tudo.|brigadeiro|Deu vontade de provar! Brigadeiro é um doce brasileiro que pode ser servido enrolado ou de colher.|duas da tarde|oito horas
+test|Fiz minha primeira tapioca sem ela quebrar na frigideira.|tapioca|Boa! A goma hidratada se une com o calor e forma o disco da tapioca.|três da tarde|nove horas
+test|Hoje fiquei responsável por virar as panquecas do almoço.|panqueca|Que responsabilidade gostosa! A panqueca é feita com uma camada de massa cozida na frigideira.|quatro da tarde|dez horas
+test|Preparei cuscuz com minha tia e aprendi a soltar os grãos.|cuscuz de milho|Que café caprichado! O cuscuz de milho pode ser feito no vapor, com flocos de milho hidratados.|cinco da tarde|onze horas
+test|Inventei uma farofa que fez sucesso no almoço dos vizinhos.|farofa|Que sucesso! A farofa leva farinha tostada e pode ganhar vários acompanhamentos.|oito horas|meio-dia
+test|Usei jabuticabas do quintal pra fazer um pote de geleia.|geleia|Deve ter ficado uma delícia! A geleia concentra a fruta numa mistura que dá pra espalhar.|nove horas|duas da tarde
+test|Aprendi a peneirar a farinha sem deixar a cozinha toda branca.|peneira|Já é uma vitória! A peneira separa partes maiores e ajuda a desfazer grumos.|dez horas|três da tarde
+test|Usei um pilão antigo pra preparar o tempero do almoço.|pilão|Que cheirinho bom! O pilão serve para amassar e triturar ingredientes.|onze horas|quatro da tarde
+test|Fiz uma lista de compras que coube inteirinha num cartão.|lista de compras|Que prático! A lista de compras reúne o que falta e ajuda a lembrar na hora da feira.|meio-dia|cinco da tarde
+test|Montei uma marmita colorida usando as sobras do jantar.|marmita|Ficou com cara de almoço especial! Marmita é a refeição já organizada para levar.|duas da tarde|oito horas
+test|Hoje fiz café no coador de pano que ganhei da minha avó.|coador de pano|Deve ter dado saudade boa! O coador de pano deixa a bebida passar e segura o pó.|três da tarde|nove horas
+test|Organizei meus temperos por cheiro e descobri um potinho de canela.|canela|Que achado! A canela é uma especiaria aromática que vem da casca de uma árvore.|quatro da tarde|dez horas
+test|Fiz meu primeiro piquenique com a família na praça.|piquenique|Que programa gostoso! No piquenique, a refeição vira um encontro ao ar livre.|cinco da tarde|onze horas
+test|A gente se organizou pra cada vizinho levar um prato pro jantar.|jantar comunitário|Que mesa boa! Num jantar comunitário, o grupo compartilha a refeição e o trabalho.|oito horas|meio-dia
+test|Consegui fazer a pipa subir com meu primo ajudando na largada.|pipa|Que alegria ver subir! A pipa aproveita o vento e fica presa por uma linha.|nove horas|duas da tarde
+test|Montei o quebra-cabeça começando pelos cantinhos.|quebra-cabeça|Boa estratégia! No quebra-cabeça, as peças se encaixam até formar a imagem inteira.|dez horas|três da tarde
+test|Aprendi um truque novo pra lançar o pião.|pião|Dá gosto quando funciona! O pião é um brinquedo que gira apoiado na ponta.|onze horas|quatro da tarde
+test|A turma desenhou uma amarelinha enorme na calçada.|amarelinha|Que convite pra brincar! Na amarelinha, a gente pula entre casas desenhadas no chão.|meio-dia|cinco da tarde
+test|Ganhei minha primeira rodada de dominó com minha madrinha.|dominó|Boa estreia! No dominó, as peças são ligadas pelas pontas de valores iguais.|duas da tarde|oito horas
+test|Inventamos um jogo da memória com desenhos feitos em casa.|jogo da memória|Ficou bem pessoal! No jogo da memória, cada pessoa tenta lembrar onde estão os pares.|três da tarde|nove horas
+test|Meu sobrinho armou uma caça ao tesouro usando pistas desenhadas.|caça ao tesouro|Que capricho! A caça ao tesouro guia o grupo por pistas até chegar a uma descoberta.|quatro da tarde|dez horas
+test|Entrei num time de peteca e já consegui uma boa troca.|peteca|Aí sim! Na peteca, as mãos mantêm no ar uma peça leve com penas.|cinco da tarde|onze horas
+test|Voltei a andar de bicicleta no parque depois de muitos anos.|ciclovia|Que reencontro bom! A ciclovia oferece um espaço próprio para o trajeto de bicicleta.|oito horas|meio-dia
+test|Hoje consegui dar três pulos de corda seguidos com a turma.|pular corda|Boa! Pular corda pede ritmo para passar por cima dela a cada volta.|nove horas|duas da tarde
+test|No passeio fizemos um mapa com os pontos favoritos da vizinhança.|mapa afetivo|Que lembrança bonita! O mapa afetivo marca lugares pelo que significam para as pessoas.|dez horas|três da tarde
+test|Usei a legenda do mapa e finalmente achei a entrada da trilha.|legenda do mapa|Boa descoberta! A legenda do mapa explica o que cada símbolo representa.|onze horas|quatro da tarde
+test|Nosso grupo levou um caderno para registrar as paradas do passeio.|diário de viagem|Que memória boa! O diário de viagem guarda impressões e acontecimentos do caminho.|meio-dia|cinco da tarde
+test|Mandei um cartão-postal pra minha irmã pela primeira vez.|cartão-postal|Que surpresa gostosa! O cartão-postal costuma juntar uma imagem e uma mensagem curta.|duas da tarde|oito horas
+test|Fiz um álbum só com bilhetes dos passeios de ônibus.|álbum de lembranças|Que coleção pessoal! O álbum de lembranças reúne objetos ou registros de momentos vividos.|três da tarde|nove horas
+test|Aprendi a encadernar meu caderno com costura aparente.|encadernação|Que capricho! A encadernação prende as folhas em conjunto e forma o caderno.|quatro da tarde|dez horas
+test|Montei um calendário de parede com fotos do nosso cachorro.|calendário|Deve ter ficado uma graça! O calendário organiza os dias em semanas e meses.|cinco da tarde|onze horas
+test|Usei uma ampulheta pra marcar o tempo do jogo.|ampulheta|Boa ideia! A ampulheta mede um intervalo pela passagem da areia entre duas partes.|oito horas|meio-dia
+test|Fiz um marcador de página de presente pra bibliotecária.|marcador de página|Que carinho! O marcador de página guarda o ponto onde a leitura parou.|nove horas|duas da tarde
+test|Minha turma montou uma cápsula do tempo com cartas pra abrir depois.|cápsula do tempo|Que expectativa! A cápsula do tempo guarda lembranças para serem reencontradas no futuro.|dez horas|três da tarde
+test|Organizei um clube do livro e já escolhemos a primeira leitura.|clube do livro|Que começo bom! No clube do livro, o grupo lê e conversa sobre o que leu.|onze horas|quatro da tarde
+test|Consegui contar uma história inteira usando só figuras num papel.|narrativa visual|Que desafio! A narrativa visual conta uma história pela sequência de imagens.|meio-dia|cinco da tarde
+test|Fiz a capa do jornalzinho da turma usando um desenho meu.|jornal escolar|Que orgulho! O jornal escolar reúne notícias e produções da comunidade da escola.|duas da tarde|oito horas
+test|Hoje aprendi a escrever uma legenda pra foto sem repetir o que já aparece.|legenda de foto|Boa sacada! A legenda de foto pode acrescentar contexto para quem vê a imagem.|três da tarde|nove horas
+test|Usei um sumário pra achar rapidinho a receita no livro.|sumário|Que prático! O sumário mostra a organização do livro e indica onde cada parte começa.|quatro da tarde|dez horas
+test|Consegui escrever meu primeiro haicai olhando a chuva.|haicai|Que inspiração! O haicai é um poema curto, muitas vezes ligado a uma cena da natureza.|cinco da tarde|onze horas
+test|Uma amiga ensinou a gente a brincar de trava-língua no intervalo.|trava-língua|É divertido se enrolar! O trava-língua combina sons parecidos e desafia a pronúncia.|oito horas|meio-dia
+test|Tentei criar uma adivinha pra minha irmã e ela acertou de primeira.|adivinha|Pelo menos a pista funcionou! A adivinha descreve algo de forma indireta pra pessoa descobrir.|nove horas|duas da tarde
+test|Aprendi uma palavra nova no meu primeiro jogo de palavras cruzadas.|palavras cruzadas|Que jeito bom de aprender! Nas palavras cruzadas, as respostas se encontram num diagrama.|dez horas|três da tarde
+test|Anotei os ditados que minha avó usa e já tenho uma página cheia.|ditado popular|Que coleção boa! O ditado popular expressa uma ideia em uma frase conhecida.|onze horas|quatro da tarde
+test|Consertei a gaveta da escrivaninha e ela finalmente desliza direito.|corrediça|Que alívio! A corrediça é a peça que guia a gaveta quando ela abre e fecha.|meio-dia|cinco da tarde
+test|Etiquetei os fios atrás da estante e achei o carregador na hora.|etiqueta|Deu resultado! A etiqueta identifica uma coisa com uma informação curta.|duas da tarde|oito horas
+test|Montei uma estante reaproveitando caixotes da feira.|reaproveitamento|Que solução bonita! O reaproveitamento dá outro uso a algo que já existe.|três da tarde|nove horas
+test|Levei meus livros e roupas pra um bazar solidário da escola.|bazar solidário|Que gesto bom! Um bazar solidário reúne itens para apoiar uma causa.|quatro da tarde|dez horas
+test|Organizamos uma vaquinha pra comprar tinta pro mural do bairro.|vaquinha|Que união! Numa vaquinha, várias pessoas contribuem para chegar a um valor em comum.|cinco da tarde|onze horas
+test|Montei com minha irmã uma escala pra dividir a louça da semana.|escala de tarefas|Vai ajudar bastante! A escala de tarefas indica quem faz cada coisa e quando.|oito horas|meio-dia
+test|Arrumei as contas da viagem numa planilha pela primeira vez.|planilha|Que organização! Uma planilha distribui informações em linhas e colunas.|nove horas|duas da tarde
+test|Fiz uma cópia das fotos antigas que estavam num único pendrive.|cópia de segurança|Boa ideia! A cópia de segurança guarda outra versão para recuperar os arquivos se precisar.|dez horas|três da tarde
+test|Criei uma pasta só pros desenhos digitais da turma.|pasta digital|Facilita a busca! A pasta digital reúne arquivos em um mesmo lugar.|onze horas|quatro da tarde
+test|Aprendi a usar legenda no vídeo que gravei da festa.|legenda de vídeo|Que capricho! A legenda de vídeo mostra as falas ou sons importantes em texto.|meio-dia|cinco da tarde

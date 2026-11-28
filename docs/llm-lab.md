@@ -501,3 +501,79 @@ bits per character.
 
 The GPU for 9.4 is chosen when 9.1–9.3 are ready (§6 rules apply). Safety ceiling and the
 product's cited-excerpt rule are unchanged: M ceiling preserved.
+
+### Private Brazilian dialogue examination
+
+The optional continued-pretraining comparison uses Machado de Assis, *Dom Casmurro*,
+in the original Portuguese. Project Gutenberg credits the Biblioteca Nacional Digital
+Brasil scans and identifies the edition as public domain in the USA. The author died
+in 1908. The private training copy retains the edition URL, attribution and byte hash.
+The historical spelling is part of this comparison. [Edition and credits](https://www.gutenberg.org/ebooks/55752)
+
+Run the following commands with the lab extra from the project root. All exam
+artifacts go under `AGAVUS_DATA_DIR/lab/dialogues`. The committed situation packs
+are synthetic. Keep the exam families out of downstream training.
+
+```sh
+uv run --extra lab python -m agavus.model dialogues freeze
+uv run --extra lab python -m agavus.model dialogues pilot --judge inkling
+uv run --extra lab python -m agavus.model dialogues pilot --judge qwen
+uv run --extra lab python -m agavus.model dialogues answer
+uv run --extra lab python -m agavus.model dialogues evaluate
+uv run --extra lab python -m agavus.model dialogues prepare
+```
+
+The reserved set contains 100 everyday situations with five distinct dialogue tasks
+each. Each legal area contributes 150 two-topic citation dialogues, 50 requests with
+a missing referent and 50 requests whose answer depends on an unseen case document.
+Related dialogues share topics, so the 1,000 scores are correlated. The 50 development
+controls use separate situations. Each has a valid and a deliberately faulty answer.
+The art. 22 pair is evaluated twice. Both judges must finish calibration and
+distinguish critical controls before the reserved exam opens. A model-guided change
+after seeing reserved errors needs a newly authored exam.
+
+The evaluator gives the everyday model its actual preceding replies. The current
+legal chat baseline uses the installed CPU extractor, which searches the last
+question. The candidate modes search with the current question and recent conversation.
+Agathe selects the action. A clarification asks which passage or document the person
+means, and both rankers score the same candidate passages. `dialogues compare --run DIRECTORY`
+reports paired development results
+for identical candidates and history. Its phrase-overlap metric is a retrieval
+diagnostic. The final score uses the semantic reviews.
+
+The Qwen CLI runs in an empty temporary directory with safe/bare mode and a zero
+tool-call limit. The only advertised output mechanism must be the JSON schema
+formatter. The installed CLI manages subscription authentication and token refresh.
+Only synthetic questions, synthetic exemplars, rubric fields and reconstructed public
+excerpts enter its payload. The public resolver reads statute references from the local
+index and extracts the words from the corresponding Planalto HTML captures. The
+numeric judge and its evidence checks run on loopback Ollama. A malformed multi-turn
+review is retried one turn at a time with its actual preceding conversation. For a
+passing legal response a second local call checks that the content supports the
+specific request. For everyday conversations
+Inkling is the sole judge of Agathe's final text. Each completed call is committed
+locally and has a stable identifier for resuming an interrupted run.
+
+Use the 100M `q-planalto-djen-100m-60k` base and its matching self-contained text
+bundle for training. `dialogues prepare` writes the SFT inputs once locally. The legacy
+context records retain their original article or ementa supervision. Authored
+training conversations provide the action and passage labels. Both candidates receive
+the same files, sampling mix, optimizer settings and number of updates. The optional
+`dialogue-prose` command continues the base before the identical SFT step.
+
+```sh
+uv run --extra lab python -m agavus.model sft --run BASE --out CANDIDATE \
+  --bundle BUNDLE --train TRAIN.jsonl --eval DEV.jsonl --steps 2000
+uv run --extra lab python -m agavus.model dialogues evaluate --run CANDIDATE --legal agathe
+uv run --extra lab python -m agavus.model dialogues report --run CANDIDATE --legal agathe
+uv run --extra lab python -m agavus.model dialogues select --run CANDIDATE --legal agathe
+uv run --extra lab python -m agavus.model dialogues evaluate --split test --run CANDIDATE --legal agathe
+uv run --extra lab python -m agavus.model dialogues report --split test --run CANDIDATE --legal agathe
+```
+
+For GPU training, use the disk and the per-action approvals in the rental guide.
+Run the DJEN memorization probe against the scan-filtered training export on the
+disk before transferring weights. The exam runs locally on CPU. The report counts
+one point only for a dialogue whose every turn passes. It lists failures,
+inconclusive cases and pending cases separately. A perfect score describes this
+automated examination alone.

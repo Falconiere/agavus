@@ -1,0 +1,33 @@
+# split|article|passage anchor|authored request
+dev|1.694|podem os parentes|Onde o Código Civil diz quem pode pedir alimentos?
+dev|1.695|são devidos os alimentos|Que trecho fala da necessidade de quem pede alimentos e dos recursos de quem paga?
+dev|1.696|recíproco|Como a lei descreve a obrigação de alimentos entre pais e filhos?
+dev|1.699|mudança na situação financeira|Qual trecho trata da revisão dos alimentos quando muda a situação financeira?
+train|1.701|hospedagem e sustento|Onde se fala de hospedagem como forma de prestar alimentos?
+train|1.710|índice oficial|Como o Código Civil trata a atualização das prestações alimentícias?
+train|1.707|renunciar|Qual é o trecho sobre renúncia ao direito a alimentos?
+test|1.511|comunhão plena de vida|Qual é o trecho do Código Civil sobre a igualdade no casamento?
+test|1.513|interferir|Quero ler a regra sobre interferência na comunhão de vida da família.
+test|1.514|manifestam|Que trecho fala da manifestação de vontade na celebração do casamento?
+test|1.516|registro do casamento religioso|Onde estão as regras pra registrar o casamento religioso?
+test|1.517|dezesseis|Que diz o Código Civil sobre a autorização para casar aos dezesseis anos?
+test|1.521|não podem casar|Onde está a lista de impedimentos para o casamento?
+test|1.525|requerimento de habilitação|O que o casal apresenta no pedido de habilitação para casar?
+test|1.535|vos declaro casados|Quero ver as palavras da autoridade ao celebrar o casamento civil.
+test|1.565|companheiros|Onde a lei fala dos encargos da família assumidos pelo casamento?
+test|1.566|deveres de ambos|Quais deveres dos dois cônjuges aparecem no Código Civil?
+test|1.567|colaboração|Onde diz quem dirige a sociedade conjugal?
+test|1.568|sustento da família|Como os cônjuges devem contribuir para o sustento da família?
+test|1.571|termina|Qual artigo lista as formas de término da sociedade conjugal?
+test|1.579|direitos e deveres dos pais|Onde diz o que o divórcio muda nos deveres dos pais?
+test|1.583|unilateral ou compartilhada|Onde estão os nomes das duas modalidades de guarda?
+test|1.589|visitá-los|Quero ler sobre visitas do pai ou da mãe que não tem a guarda.
+test|1.591|linha reta|Como o Código Civil define parentes em linha reta?
+test|1.593|natural ou civil|Quais origens de parentesco aparecem na lei?
+test|1.596|mesmos direitos|Qual é a regra sobre igualdade entre filhos, inclusive por adoção?
+test|1.630|poder familiar|Até quando os filhos ficam sujeitos ao poder familiar?
+test|1.640|comunhão parcial|Qual regime de bens vale no casamento se não houver convenção válida?
+test|1.653|escritura pública|O que o Código exige para que o pacto antenupcial tenha validade?
+test|1.723|convivência pública|Qual trecho caracteriza a união estável?
+test|1.728|postos em tutela|O que o Código diz sobre quando um menor fica sob tutela?
+test|1.755|prestar contas|Quero a regra sobre o dever do tutor de prestar contas.

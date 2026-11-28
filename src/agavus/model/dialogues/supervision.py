@@ -1,0 +1,88 @@
+"""Build isolated dialogue SFT data and verified passage labels without using exam families."""
+
+from collections.abc import Sequence
+from pathlib import Path
+
+from agavus.model.dialogues.candidate import (
+  ACTIONS,
+  NO,
+  YES,
+  action_question,
+  dialogue_query,
+  selection_question,
+)
+from agavus.model.dialogues.evidence import Statutes
+from agavus.model.dialogues.scenarios import Scenario, Turn
+from agavus.model.sft import SFT_DIR, Conversation, load_conversations, save_conversations
+from agavus.model.sft_context import cited, question_of
+
+LICENSE = "Autoria sintética do laboratório; legislação pública do Planalto"
+
+
+def teaching_examples(
+  case: Scenario, laws: Statutes, distractors: Sequence[Turn]
+) -> list[Conversation]:
+  if case.split not in ("train", "dev"):
+    raise ValueError("reserved scenarios cannot enter SFT")
+  pairs = []
+  turns: list[tuple[str, str]] = []
+  for i, turn in enumerate(case.turns):
+    answer = laws.exemplar(turn)
+    query = dialogue_query(turns, turn.user)
+    if turn.action in ACTIONS:
+      pairs.append(
+        Conversation(
+          (("user", action_question(query)), ("assistant", ACTIONS[turn.action])),
+          "synthetic:action",
+          f"{case.id}/{i}",
+          LICENSE,
+        )
+      )
+    turns += [("user", turn.user), ("assistant", answer)]
+    if turn.action != "citar":
+      continue
+    other = next(
+      (t for t in distractors if t.ref and t.ref.partition(",")[0] != turn.ref.partition(",")[0]),
+      None,
+    )
+    if not other:
+      continue
+    for item, label in ((turn, YES), (other, NO)):
+      hit = laws.articles[item.ref]
+      passage = laws.exemplar(item).partition("\n\nFonte: ")[0]
+      text = selection_question(query, f"{cited(hit)}: {passage}")
+      pairs.append(
+        Conversation(
+          (("user", text), ("assistant", label)),
+          "synthetic:passage",
+          f"{case.id}/{i} · {hit.origin_ref}",
+          LICENSE,
+        )
+      )
+  return [Conversation(tuple(turns), "synthetic:dialogue", case.id, LICENSE), *pairs]
+
+
+def prepare(cases: Sequence[Scenario], laws: Statutes, data: Path, folder: Path) -> dict[str, int]:
+  """All legacy cases are article-level. Verified spans are used only in authored supervision."""
+  reserved = {
+    laws.articles[t.ref].origin_ref for c in cases if c.split != "train" for t in c.turns if t.ref
+  }
+  prompts = {t.user.casefold() for c in cases if c.split != "train" for t in c.turns}
+  legacy = [
+    c
+    for c in load_conversations(data / SFT_DIR / "context-train.jsonl")
+    if c.origin_ref not in reserved
+    and all(question_of(text).casefold() not in prompts for role, text in c.turns if role == "user")
+  ]
+  report = {"legacy_article": len(legacy)}
+  for split in ("train", "dev"):
+    subset = [c for c in cases if c.split == split]
+    topics = [t for c in subset for t in c.turns if t.ref]
+    examples = [row for c in subset for row in teaching_examples(c, laws, topics)]
+    # Equal sampling weight for authored dialogue/selection and the legacy article task.
+    report[split] = len(examples)
+    if split == "train":
+      copies = max(1, round(len(legacy) / len(examples)))
+      examples = legacy + copies * examples
+    save_conversations(folder / f"{split}.jsonl", examples)
+  return report
