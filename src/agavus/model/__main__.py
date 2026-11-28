@@ -3,7 +3,7 @@
 Experiments: bigram (default), network, neural, bpe, agathe (see agathe_run.py),
 chat, recall, train-tokenizer, fetch-wikipedia, fetch-federal, fetch-planalto, fetch-reranker,
 export,
-build-sft, build-search, build-sft-context, sft, eval-chat.
+build-sft, build-search, build-sft-context, sft, eval-chat, eval-quotes.
 """
 
 import argparse
@@ -54,6 +54,7 @@ from agavus.model.planalto import (
   fetch_planalto,
   reextract_planalto,
 )
+from agavus.model.quote_eval import run_eval_quotes
 from agavus.model.recall import recall, sample_texts
 from agavus.model.report import SAMPLE_CHARS, SAMPLE_SEED, THREADS, chosen_steps, report
 from agavus.model.reranker import MODEL_VERSION, download_reranker
@@ -441,6 +442,7 @@ def main(arguments: list[str]) -> int:
     "agathe": run_agathe,
     "chat": serve,
     "eval-chat": run_eval_chat,
+    "eval-quotes": run_eval_quotes,
     "recall": run_recall,
     "train-tokenizer": run_train_tokenizer,
     "fetch-federal": lambda _: run_fetch_federal(),

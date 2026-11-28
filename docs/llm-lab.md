@@ -435,6 +435,26 @@ Known gap: plain-language questions whose law BM25 never retrieves
 (férias do servidor → Lei 8.112) get a confident wrong-law quote; dense search over all of
 Planalto is the next step.
 
+Run `uv run --extra lab python -m agavus.model eval-quotes` to reproduce the extractive
+evaluation on retrieval DEV. It uses the server's extractor on CPU. For the comparison
+below, the data directory held the Planalto index and captures, the domain corpus with
+414 indexed E5 chunks, and the pinned encoder and reranker. With missing domain assets,
+the server's lexical or Planalto-only search also applies here. The command requires the
+reranker and search index. It writes each question, acceptable references, ordered candidates,
+first relevant rank (0 if absent), displayed answer, cited reference and outcome to
+`data/lab/eval-quotes-dev.jsonl` by default. Use `--out` to keep successive runs.
+
+| Expected area | Questions | Correct article | Wrong article shown | Deferred | Expected article among candidates |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Família | 24 | 15 | 1 | 8 | 19 |
+| Maria da Penha | 16 | 10 | 3 | 3 | 15 |
+| Total | 40 | 25 | 4 | 11 | 34 |
+
+The area comes from the curated statute mapping for the question's acceptable references.
+DEV annotates article identity only. In two of the three M errors (d01 and d02), the first
+candidate was an acceptable article and the reranker chose a different law. In d07 the
+expected article was absent.
+
 `eval-chat --run <tuned run> [--limit N] [--workers N]` measures this offline (CPU): each
 held-out context conversation is answered greedily from the same user turn, the shown
 articles are read back whole from the training index, and the answer goes through the same

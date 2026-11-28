@@ -9,13 +9,16 @@ shows text to the reader.
 
 from pathlib import Path
 
+from agavus.corpus.db import DB_NAME
 from agavus.corpus.statutes import STATUTES
 from agavus.corpus.storage import CorpusStorage
 from agavus.model.law_search import Hit, search, unique_hits
+from agavus.model.passages import Extractor
 from agavus.model.planalto import PLANALTO_DIR, SITE
+from agavus.model.reranker import load_reranker
 from agavus.model.sft_rules import article_number, law_card
 from agavus.retrieve.dense import search_statutes
-from agavus.retrieve.encoder import Encoder
+from agavus.retrieve.encoder import Encoder, load_encoder
 
 # Articles taken from each side: the domain statutes and the whole Planalto index. On the
 # retrieval DEV set (2026-11-28) 8 domain articles put a relevant one among the hits for 34 of
@@ -64,3 +67,15 @@ class ChatSearch:
   def hits(self, question: str) -> list[Hit]:
     """Domain articles first, then Planalto ones, each cited once."""
     return unique_hits([*self._domain(question), *search(self._db, question, PLANALTO_HITS)])
+
+
+def load_extractor(data_dir: Path, db: Path) -> Extractor | None:
+  """Quoted answers when the reranker is installed: domain statutes from the corpus (if any)
+  by E5 meaning, the rest of Planalto from `db`."""
+  reranker = load_reranker(data_dir)
+  if reranker is None:
+    return None
+  has_corpus = (data_dir / "processed" / DB_NAME).is_file()
+  storage = CorpusStorage(data_dir) if has_corpus else None
+  finder = ChatSearch(data_dir, db, storage, load_encoder(data_dir))
+  return Extractor(finder, reranker)
