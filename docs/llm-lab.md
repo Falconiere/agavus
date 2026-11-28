@@ -357,6 +357,12 @@ CPU.
 A model that only predicts the next character continues text; it answers only after chat
 tuning on conversations. Each stage gets measured before the next one starts.
 
+Research 2026-11-28, in Portuguese: [`research/small-models.md`](research/small-models.md)
+reviews techniques that narrow the gap to frontier answers at 100M–1B (data quality, synthetic
+legal text, RAFT-style tuning, constrained quoting, Muon/WSD pretraining), a pt-BR fluency
+recipe with costs, and the licenses of open Portuguese corpora checked on their cards. None of
+it is approved yet; sources join §3 only after the owner decides.
+
 | Stage | What to build | Done when |
 | --- | --- | --- |
 | 9.1 Tokenizer | Byte-level BPE, about 32k tokens, trained with the `tokenizers` library on our corpus; special tokens for turns (`<|user|>`, `<|assistant|>`, `<|end|>`) | encode → decode is lossless on every source; report characters per token |
