@@ -560,7 +560,9 @@ locally and has a stable identifier for resuming an interrupted run.
 Use the 100M `q-planalto-djen-100m-60k` base and its matching self-contained text
 bundle for training. `dialogues prepare` writes the SFT inputs once locally. The legacy
 context records retain their original article or ementa supervision. Authored
-training conversations provide the action and passage labels. Both candidates receive
+training conversations provide the action and passage labels. Five narrowly worded requests
+about art. 1.701 of the Civil Code and art. 26 of Lei Maria da Penha also pair with every
+authored clause in their own training article, including nonresponsive clauses. Both candidates receive
 one seeded pass through the same files, including the last partial batch. A long
 prompt that would contain no target is windowed around the first answer. Both use
 the same sampling mix, optimizer settings and number of updates. The optional

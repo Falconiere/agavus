@@ -17,7 +17,7 @@ from agavus.model.dialogues.local_review import Transcript, parse_review
 from agavus.model.dialogues.review import Grade
 from agavus.model.dialogues.scenarios import Scenario, Turn
 from agavus.model.dialogues.session import constraints, findings, outcome
-from agavus.model.dialogues.supervision import teaching_examples
+from agavus.model.dialogues.supervision import paragraph_contrasts, teaching_examples
 from agavus.model.law_search import Hit
 from agavus.model.passages import Extractor
 from agavus.model.tests.agathe_test import CONFIG
@@ -44,6 +44,19 @@ def test_proposed_ranking_and_supervision_use_the_same_question() -> None:
   model = start(tokens, CONFIG)
   scores = AgatheRanker(model).scores("Azul?", [TEXT])
   assert len(scores) == 1 and torch.isfinite(torch.tensor(scores)).all()
+
+
+def test_same_article_contrasts_quote_only_the_labeled_clause() -> None:
+  hit = Hit("https://example.invalid/x", "Lei simulada", "3", "I - moradia. II - transporte.")
+  prompts = [("I -", "Onde fala de casa?"), ("II -", "E sobre o trajeto?")]
+  rows = paragraph_contrasts(hit, prompts)
+  assert [row.turns[-1][1] for row in rows] == ["sim", "não", "não", "sim"]
+  for row in rows:
+    begin, end = map(int, row.origin_ref.rsplit(" · ", 1)[1].split(":"))
+    assert hit.text[begin:end] in row.turns[0][1]
+    assert ("moradia." in row.turns[0][1]) != ("transporte." in row.turns[0][1])
+  with pytest.raises(ValueError, match="ordered"):
+    paragraph_contrasts(hit, list(reversed(prompts)))
 
 
 class Finder:

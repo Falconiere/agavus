@@ -12,11 +12,46 @@ from agavus.model.dialogues.candidate import (
   selection_question,
 )
 from agavus.model.dialogues.evidence import Statutes
-from agavus.model.dialogues.scenarios import Scenario, Turn
+from agavus.model.dialogues.scenarios import FAMILY_LAW, PROTECTION, Scenario, Turn
+from agavus.model.law_search import Hit
 from agavus.model.sft import SFT_DIR, Conversation, load_conversations, save_conversations
 from agavus.model.sft_context import cited, question_of
 
 LICENSE = "Autoria sintética do laboratório; legislação pública do Planalto"
+
+CONTRASTS = {
+  f"{FAMILY_LAW}, art. 1.701": (
+    ("Art. 1.701.", "Que parte menciona dar hospedagem e sustento a quem recebe alimentos?"),
+    ("Parágrafo único.", "Quem pode fixar a forma de cumprimento da prestação de alimentos?"),
+  ),
+  f"{PROTECTION}, art. 26": (
+    ("I - requisitar", "Qual inciso diz quais serviços o Ministério Público pode requisitar?"),
+    ("II - fiscalizar", "Onde está a atribuição de fiscalizar os estabelecimentos de atendimento?"),
+    ("III - cadastrar", "Qual inciso manda cadastrar os casos de violência doméstica e familiar?"),
+  ),
+}
+
+
+def paragraph_contrasts(hit: Hit, prompts: Sequence[tuple[str, str]]) -> list[Conversation]:
+  """Use authored, mutually exclusive questions and their verified spans in a training article."""
+  starts = [hit.text.index(anchor) for anchor, _ in prompts]
+  if starts != sorted(set(starts)):
+    raise ValueError("training passage anchors must be distinct and ordered")
+  rows = []
+  for i, (_, question) in enumerate(prompts):
+    for j, (start, end) in enumerate(zip(starts, [*starts[1:], len(hit.text)], strict=True)):
+      text = hit.text[start:end].rstrip()
+      prompt = selection_question(question, f"{cited(hit)}: {text}")
+      ref = f"{hit.origin_ref} · {start}:{start + len(text)}"
+      rows.append(
+        Conversation(
+          (("user", prompt), ("assistant", YES if i == j else NO)),
+          "synthetic:passage",
+          ref,
+          LICENSE,
+        )
+      )
+  return rows
 
 
 def teaching_examples(
@@ -79,6 +114,12 @@ def prepare(cases: Sequence[Scenario], laws: Statutes, data: Path, folder: Path)
     subset = [c for c in cases if c.split == split]
     topics = [t for c in subset for t in c.turns if t.ref]
     examples = [row for c in subset for row in teaching_examples(c, laws, topics)]
+    if split == "train":
+      training_refs = {turn.ref for turn in topics}
+      for ref, prompts_for_article in CONTRASTS.items():
+        if ref not in training_refs or laws.articles[ref].origin_ref in reserved:
+          raise ValueError(f"paragraph contrast requires an exclusively training article: {ref}")
+        examples.extend(paragraph_contrasts(laws.articles[ref], prompts_for_article))
     # Equal sampling weight for authored dialogue/selection and the legacy article task.
     report[split] = len(examples)
     if split == "train":
