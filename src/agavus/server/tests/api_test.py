@@ -15,16 +15,12 @@ import httpx
 import pytest
 
 from agavus.model.agathe import framed, start
-from agavus.model.law_search import search
 from agavus.model.passages import Extractor
 from agavus.model.report import SAMPLE_CHARS
-from agavus.model.sft import prompt, render_turns
-from agavus.model.sft_context import NOT_FOUND, SEARCHED, with_context
+from agavus.model.sft_context import NOT_FOUND
 from agavus.model.tests.generation_test import TINY, TOKENIZER, silent
-from agavus.model.tests.law_search_test import LAW, NAME, synthetic_index
 from agavus.model.tests.passages_test import EMENTA_HIT, GUARD, FixedFinder, KeywordReranker
-from agavus.model.tokenizer import encode
-from agavus.server.api import LOOPED, application, chat_prefix
+from agavus.server.api import application, chat_prefix
 
 CONFIG = replace(TINY, context=4)
 MESSAGES = [
@@ -103,57 +99,17 @@ def _lines(app: WSGIApplication, messages: list[dict[str, str]]) -> list[str]:
     return list(response.iter_lines())
 
 
-def test_chat_run_sends_turns_in_turn_format_and_stops_at_the_end_token() -> None:
-  model = silent(64)
-  assert chat_prefix(MESSAGES) == (TURNS, [])
-  with serving(application(model, "conversa", chat=True)) as client:
-    assert client.get("/api/model").json()["chat"] is True
-    with client.stream("POST", "/api/continue", json={"messages": MESSAGES}) as response:
-      events = [json.loads(line) for line in response.iter_lines()]
-    for body in [{"prefix": "um"}, {"messages": MESSAGES[:2]}, {"messages": [{"role": "x"}]}]:
-      assert client.post("/api/continue", json=body).is_client_error
-  assert len(events) == 1 and events[0]["metrics"]["characters"] == 0
-  assert events[0]["metrics"]["used"] == len(framed(TOKENIZER, TURNS)) - 1
-  assert events[0]["sources"] == []
+def test_chat_prefix_renders_turns_and_refuses_malformed_messages() -> None:
+  assert chat_prefix(MESSAGES) == TURNS
+  for messages in [[], MESSAGES[:2], [{"role": "x", "text": "um"}], "um"]:
+    with pytest.raises(ValueError):
+      chat_prefix(messages)
 
 
-def test_chat_with_a_search_index_answers_from_the_articles_found(tmp_path: Path) -> None:
-  db = synthetic_index(tmp_path)
-  question = "Quem fica com a guarda dos filhos?"
-  messages = [*MESSAGES[:2], {"role": "user", "text": question}]
-  hits = search(db, question)
-  expected = render_turns([("user", "um papel"), ("assistant", "papel")])
-  expected += prompt(with_context(question, hits))
-  assert chat_prefix(messages, db) == (expected, hits)
-  model = silent(4096)
-  app = application(model, "conversa", chat=True, db=db)
-  answer, event = [json.loads(line) for line in _lines(app, messages)]
-  # An empty answer is grounded in nothing, so the chat defers.
-  assert answer == {"text": NOT_FOUND}
-  assert event["metrics"]["grounded"] is False and event["metrics"]["coverage"] == 0.0
-  assert event["metrics"]["used"] == len(framed(TOKENIZER, expected)) - 1
-  assert event["sources"][0] == {"name": NAME, "number": "2º", "origin_ref": f"{LAW}, art. 2"}
-  assert len(event["sources"]) == len(hits) <= SEARCHED
-
-
-def test_a_looping_answer_stops_with_a_notice() -> None:
-  favorite = encode(TOKENIZER, "papel")[0]
-  app = application(silent(64, favorite), "eco", chat=True)
-  events = [json.loads(line) for line in _lines(app, MESSAGES)]
-  texts = [event["text"] for event in events if "text" in event]
-  assert texts[-1] == LOOPED and "papel" in "".join(texts[:-1])
-  assert events[-1]["metrics"]["looped"] is True
-
-
-def test_a_looping_answer_from_the_articles_defers_without_streaming(tmp_path: Path) -> None:
-  db = synthetic_index(tmp_path)
-  favorite = encode(TOKENIZER, "papel")[0]
-  app = application(silent(4096, favorite), "eco", chat=True, db=db)
-  question = [{"role": "user", "text": "Quem fica com a guarda dos filhos?"}]
-  answer, event = [json.loads(line) for line in _lines(app, question)]
-  assert answer == {"text": NOT_FOUND}
-  assert event["metrics"]["looped"] is True and event["metrics"]["grounded"] is False
-  assert event["metrics"]["characters"] == len(NOT_FOUND)
+def test_a_chat_run_without_an_extractor_refuses_to_start() -> None:
+  # Free generation is never served as a chat answer.
+  with pytest.raises(ValueError, match="fetch-reranker"):
+    application(silent(64), "conversa", chat=True)
 
 
 def test_an_extractor_quotes_the_best_passage_without_generating() -> None:
@@ -161,8 +117,13 @@ def test_an_extractor_quotes_the_best_passage_without_generating() -> None:
   extractor = Extractor(FixedFinder(), KeywordReranker())
   app = application(silent(64), "citacoes", chat=True, extractor=extractor)
   question = [{"role": "user", "text": "cria medidas fictícias de proteção"}]
+  with serving(app) as client:
+    assert client.get("/api/model").json()["chat"] is True
+    for body in [{"prefix": "um"}, {"messages": MESSAGES[:2]}, {"messages": [{"role": "x"}]}]:
+      assert client.post("/api/continue", json=body).is_client_error
   answer, event = [json.loads(line) for line in _lines(app, question)]
   assert answer == {"text": f"{EMENTA_HIT.text}\n\nFonte: {EMENTA_HIT.name}."}
+  assert event["metrics"]["used"] == len(framed(TOKENIZER, chat_prefix(question))) - 1
   assert event["metrics"]["extractive"] is True and event["metrics"]["score"] > 0
   assert [source["origin_ref"] for source in event["sources"]] == [
     GUARD.origin_ref,

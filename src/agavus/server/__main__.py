@@ -50,12 +50,13 @@ def serve(arguments: Sequence[str]) -> int:
     chat = json.loads((run / "run.json").read_bytes()).get("chat") is True
   except (OSError, ValueError) as error:
     parser.exit(1, f"{error}\n")
-  # Without an index, a chat run answers from memory as before.
-  db = options.search if chat and options.search.is_file() else None
-  extractor = load_extractor(data_dir, db) if chat and db is not None else None
-  if extractor is None and chat:
-    print("lab: no reranker (python -m agavus.model fetch-reranker); answers are generated")
-  app = application(model, run.resolve().name, chat=chat, db=db, extractor=extractor)
+  # A chat run only quotes passages; it needs the index and the reranker, never generates.
+  db: Path = options.search
+  extractor = load_extractor(data_dir, db) if chat and db.is_file() else None
+  try:
+    app = application(model, run.resolve().name, chat=chat, extractor=extractor)
+  except ValueError as error:
+    parser.exit(1, f"{error}\n")
   with make_server("127.0.0.1", options.port, app, server_class=LocalServer) as server:
     print(f"Agathe · http://127.0.0.1:{server.server_port}", flush=True)
     with suppress(KeyboardInterrupt):

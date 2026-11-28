@@ -61,7 +61,9 @@ in `run.json` before serving. The default paths follow `AGAVUS_DATA_DIR`.
 
 `GET /api/model` returns the checkpoint name, parameter count and context capacity.
 `POST /api/continue` takes a JSON body such as `{"prefix":"Art. "}` and streams one
-JSON object per line. Each `text` object contains new characters. The final `metrics`
+JSON object per line. A chat-tuned run takes `{"messages": [...]}` instead and only quotes
+a law passage or defers (see §9, quoted answers); it will not start without the search
+index and the reranker. Each `text` object contains new characters. The final `metrics`
 object reports generation seconds, character count, initial context and capacity.
 
 Enter sends a message. Shift+Enter inserts a newline. The browser stores conversations
@@ -396,18 +398,15 @@ serial build). Teacher pairs join the train side only, and pairs from held-out l
 dropped. It writes `data/lab/sft/context-train.jsonl` and `context-eval.jsonl`; tune with
 `sft --run <base> --out <dir> --train <context-train> --eval <context-eval>`.
 
-The chat server (`--search PATH`, this index by default) wraps the last question the same
-way when the run is chat-tuned and the index exists, lists the articles as "Fontes consultadas", allows
-answers up to 2,000 characters, and stops an answer that repeats one short token cycle six
-times. Chat answers decode greedily (the likeliest token, so quotes copy the context), and
-with the index nothing streams until the answer passes `model/grounding.py`: at least 80% of
-its word 4-grams must appear in the shown articles' full text and names, its "Fonte:" line
-must cite a shown article, and a question naming a law or article by number must get that
-one cited. Otherwise, or after a loop, the chat answers "Os textos encontrados não respondem
-a essa pergunta." and still lists the articles consulted. A plain "which law amends Lei X"
-question therefore defers, since its answer carries no "Fonte:" line.
+The grounded generation path (`model/grounding.py`: greedy answer over the searched
+articles, shown only when at least 80% of its word 4-grams appear in them and its "Fonte:"
+line cites a shown article) is now used only offline by `eval-chat` below. The chat server
+no longer generates answers (2026-11-28): `q-dialogue-sft-100m` asked "me explique o que é
+uma medida protetiva" with no index produced memorized court phrasing that looped
+("garantir garantir …"). A chat-tuned run refuses to start unless the search index
+(`--search PATH`, this index by default) and the reranker are installed.
 
-**Quoted answers (default when the reranker is installed).** A 100M model trained from
+**Quoted answers (the only chat answers).** A 100M model trained from
 scratch paraphrases and invents even with the right articles in context, and its own
 likelihoods do not tell a relevant passage from an easy-to-copy one (tried 2026-11-28: per-token
 loss and question-vs-neutral PMI both picked wrong passages and failed to defer). So the chat
