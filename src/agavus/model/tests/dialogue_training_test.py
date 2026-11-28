@@ -14,6 +14,7 @@ from agavus.model.dialogues.controls import CRITICAL
 from agavus.model.dialogues.evidence import Statutes
 from agavus.model.dialogues.journal import Journal, encoded
 from agavus.model.dialogues.local_review import Transcript, parse_review
+from agavus.model.dialogues.review import Grade
 from agavus.model.dialogues.scenarios import Scenario, Turn
 from agavus.model.dialogues.session import constraints, findings, outcome
 from agavus.model.dialogues.supervision import teaching_examples
@@ -85,6 +86,9 @@ def test_number_spellings_and_same_article_disjoint_quote() -> None:
   turn = Turn("Confirma?", require="duas da tarde", forbid="dez horas", max_words=4)
   assert constraints(turn, "Às 14h.", None)
   assert not constraints(turn, "10h ou 14h?", None)
+  formal = Grade(3, 4, True, "Fórmula oficial de abstenção pertinente.")
+  assert local_review.accepted(formal, everyday=False)
+  assert not local_review.accepted(formal, everyday=True)
   laws = _sources()
   wrong_quote = TEXT[TEXT.index("§") :] + "\n\nFonte: Diploma simulado, art. 22."
   answers = [wrong_quote, laws.exemplar(CASE.turns[1])]

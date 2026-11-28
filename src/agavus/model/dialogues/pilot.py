@@ -16,12 +16,13 @@ from agavus.model.dialogues.journal import Journal, encoded, fingerprint
 from agavus.model.dialogues.local_review import (
   LocalGrade,
   Transcript,
+  accepted,
   numeric,
   parse_review,
   reconcile,
 )
 from agavus.model.dialogues.review import qwen_control
-from agavus.model.dialogues.scenarios import Scenario
+from agavus.model.dialogues.scenarios import DAILY, Scenario
 from agavus.taxonomy.areas import MARIA_DA_PENHA
 
 ERRORS = (
@@ -40,8 +41,8 @@ def examiner_id() -> str:
   return fingerprint(
     {
       p.name: p.read_text()
-      for p in sorted(Path(__file__).parent.glob("*.py"))
-      if p.stem in ("controls", "review", "evidence", "scenarios")
+      for p in sorted(Path(__file__).parent.iterdir())
+      if p.suffix == ".txt" or p.stem in ("controls", "review", "evidence", "scenarios")
     }
   )
 
@@ -142,12 +143,10 @@ def calibration(
       report["seconds"] += round(review.seconds)
       report["input_tokens"] += review.input_tokens
       report["output_tokens"] += review.output_tokens
-      accepted = (
-        review.turns[target(case)].passed if faulty else all(g.passed for g in review.turns)
-      )
       relevant = (review.turns[target(case)],) if faulty else review.turns
+      passed = all(accepted(g, everyday=case.group == DAILY) for g in relevant)
       uncertain = any(isinstance(g, LocalGrade) and g.incerto for g in relevant)
-      if uncertain or faulty == accepted:
+      if uncertain or faulty == passed:
         label = "inconclusive" if uncertain else ("false_accept" if faulty else "false_reject")
         report[label] += 1
         if case.turns[target(case)].ref == CRITICAL or (

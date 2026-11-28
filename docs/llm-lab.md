@@ -524,7 +524,10 @@ uv run --extra lab python -m agavus.model dialogues prepare
 ```
 
 The reserved set contains 100 everyday situations with five distinct dialogue tasks
-each. Each legal area contributes 150 two-topic citation dialogues, 50 requests with
+each. Each situation has a specific detail to highlight, a definition, a plain-language
+example and a short title. Topic recall is judged in context. Python requires an exact
+topic word for recall only when it appeared in the opening. Each legal area contributes
+150 two-topic citation dialogues, 50 requests with
 a missing referent and 50 requests whose answer depends on an unseen case document.
 Related dialogues share topics, so the 1,000 scores are correlated. The 50 development
 controls use separate situations. Each has a valid and a deliberately faulty answer.
@@ -574,6 +577,9 @@ uv run --extra lab python -m agavus.model dialogues report --split test --run CA
 For GPU training, use the disk and the per-action approvals in the rental guide.
 Run the DJEN memorization probe against the scan-filtered training export on the
 disk before transferring weights. The exam runs locally on CPU. The report counts
-one point only for a dialogue whose every turn passes. It lists failures,
+one point only for a dialogue whose every turn passes. Everyday answers need at least
+4/5 for both naturalness and adequacy. Legal answers need the correct action, semantic
+adequacy and continuity, including literal support for citations. Both judges can
+record that a mandatory abstention or an official quote sounds formal. The report lists failures,
 inconclusive cases and pending cases separately. A perfect score describes this
 automated examination alone.

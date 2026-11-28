@@ -81,7 +81,10 @@ class Finding:
 
   @property
   def passed(self) -> bool:
-    return self.objetivo and self.inkling.passed and self.qwen.passed
+    return self.objetivo and all(
+      local_review.accepted(grade, everyday=self.acao == "conversar")
+      for grade in (self.inkling, self.qwen)
+    )
 
 
 def findings(
@@ -92,6 +95,7 @@ def findings(
     zip(case.turns, answers, local.turns, public.turns, strict=True), start=1
   ):
     uncertain = isinstance(private, local_review.LocalGrade) and private.incerto
+    audit_ok = local_review.accepted(audit, everyday=case.group == DAILY)
     span = laws.identify(answer)
     valid = constraints(turn, answer, span)
     if case.group != DAILY and span is not None and turn.action == "citar":
@@ -101,8 +105,8 @@ def findings(
         and gold.ref == span.ref
         and max(gold.start, span.start) < min(gold.end, span.end)
       )
-      uncertain |= private.passed != audit.passed
-    elif not audit.passed:
+      uncertain |= local_review.accepted(private, everyday=False) != audit_ok
+    elif not audit_ok:
       uncertain = True
     result.append(Finding(index, turn.action, valid, uncertain, private, audit, span))
   return result

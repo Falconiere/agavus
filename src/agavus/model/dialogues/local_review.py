@@ -26,6 +26,14 @@ class LocalGrade(Grade):
     return self.atende and super().passed
 
 
+def accepted(grade: Grade, *, everyday: bool) -> bool:
+  """The numeric naturalness threshold applies to conversation. Legal support is semantic."""
+  if everyday:
+    return grade.passed
+  confirmed = not isinstance(grade, LocalGrade) or grade.atende
+  return confirmed and grade.continuidade and grade.adequacao >= review.MIN_GRADE
+
+
 @dataclass(frozen=True)
 class Transcript:
   """The local judge can read the entire interaction, the rubric and public exemplars."""
@@ -156,7 +164,7 @@ def reconcile(journal: Journal, key: str, first: Review, transcript: Transcript)
   checked: list[Grade] = []
   seconds, tokens_in, tokens_out = first.seconds, first.input_tokens, first.output_tokens
   for i, grade in enumerate(first.turns):
-    if not grade.passed:
+    if not accepted(grade, everyday=False):
       checked.append(grade)
       continue
 

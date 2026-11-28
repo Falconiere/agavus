@@ -61,6 +61,13 @@ def test_exam_and_development_counts_are_family_partitioned() -> None:
   assert len(owners) == len({c.family for c in cases})
   assert {len(c.turns) for c in test} <= set(range(2, 6))
   assert Counter(c.variant for c in test if c.group == DAILY) == dict.fromkeys(KINDS, 100)
+  for case in cases:
+    if case.variant == "explicação":
+      assert case.turns[0].example.casefold() not in case.turns[1].example.casefold()
+    if case.variant == "restrição":
+      title = case.turns[-1]
+      assert title.require in title.example.casefold() and title.example.casefold() != title.require
+      assert len(title.example.split()) <= title.max_words
   for area in (FAMILIA, MARIA_DA_PENHA):
     assert Counter(c.turns[-1].action for c in test if c.group == area.code) == {
       "citar": 150,

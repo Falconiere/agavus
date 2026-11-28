@@ -8,6 +8,7 @@ from agavus.taxonomy.areas import FAMILIA, MARIA_DA_PENHA
 
 DAILY = "cotidiano"
 KINDS = ("conversa", "explicação", "restrição", "correção", "retomada")
+TITLE_WORDS = 8
 FAMILY_LAW = "Lei 10.406/2002"
 PROTECTION = "Lei 11.340/2006"
 
@@ -48,10 +49,12 @@ def _rows(name: str) -> Iterator[list[str]]:
       yield row.split("|")
 
 
-def _daily(row: list[str], index: int) -> Iterator[Scenario]:
+def _daily(row: list[str], answers: list[str], index: int) -> Iterator[Scenario]:
   split, situation, subject, detail, before, after = row
+  topic, highlight, definition, explanation, title = answers
+  if topic != subject or subject not in title.casefold() or len(title.split()) > TITLE_WORDS:
+    raise ValueError(f"invalid daily references for {subject}")
   opening = Turn(situation, example=detail)
-  explanation = detail.partition("! ")[2] or detail
   agreed = Turn(
     f"{situation} Quero contar isso na reunião. Anota o horário: {before}.",
     example=f"Anotado, {before}.",
@@ -76,23 +79,23 @@ def _daily(row: list[str], index: int) -> Iterator[Scenario]:
       opening,
       Turn(
         "Que detalhe você destacaria se fosse contar isso pra alguém?",
-        example=f"Eu destacaria essa parte: {situation}",
+        example=highlight,
       ),
     ),
     (
-      Turn(f"Você pode me explicar o que é {subject}?", example=explanation),
+      Turn(f"Você pode me explicar o que é {subject}?", example=definition),
       Turn(
         "E como eu explico isso numa conversa com alguém que nunca ouviu falar?",
-        example=f"Eu diria assim: {explanation}",
+        example=explanation,
       ),
     ),
     (
       opening,
       Turn(
         f"Cria um título com a expressão “{subject}”, em até oito palavras.",
-        example=subject.capitalize(),
+        example=title,
         require=subject,
-        max_words=8,
+        max_words=TITLE_WORDS,
       ),
     ),
     (agreed, correction, when),
@@ -101,8 +104,8 @@ def _daily(row: list[str], index: int) -> Iterator[Scenario]:
       Turn("Mudando de assunto: me sugere uma cor pra pintar uma caixa?", example="Que tal azul?"),
       Turn(
         "Voltando ao começo, qual era o assunto? Usa o nome da atividade.",
-        example=subject,
-        require=subject,
+        example=f"A gente estava falando de {subject}. {highlight}",
+        require=subject if subject in situation.casefold() else "",
       ),
     ),
   )
@@ -153,7 +156,8 @@ NEGATIVES = (
 
 def scenarios() -> tuple[Scenario, ...]:
   """1,000 reserved dialogues and independent development and training families."""
-  result = [case for i, row in enumerate(_rows("everyday.txt")) for case in _daily(row, i)]
+  everyday = zip(_rows("everyday.txt"), _rows("everyday_answers.txt"), strict=True)
+  result = [case for i, (row, answers) in enumerate(everyday) for case in _daily(row, answers, i)]
   for filename, law in (("familia.txt", FAMILY_LAW), ("protecao.txt", PROTECTION)):
     rows = list(_rows(filename))
     for split in ("test", "dev", "train"):
