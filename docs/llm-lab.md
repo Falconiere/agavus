@@ -583,6 +583,15 @@ prompt holds no source text, and any dialogue naming a development or test subje
 development. A candidate built this way was designed after the reserved counts were seen.
 Compare it on development. A new reserved exam is needed before quoting a test score for it.
 
+First run (2026-11-28, `q-dialogue-sft-v2-100m`, RTX 4090, 15 min): 84,651 rows (5,523
+teacher everyday dialogues from 1,600 calls, R$ 6.90), 5,291 updates. Development loss fell
+from 4.04 at step 100 to 2.92 at the last step, which was also the best; train loss ended
+near 0.25 instead of 0.11. DJEN recall: 0 of 100 exact. Greedy replies now greet and take
+notes ("Anotado: dentista às três da tarde."), and no longer recite training lines or loop.
+Content stays wrong: pensão alimentícia became a civil servant's R$ 1.600 and a bolo de fubá
+"se coloca no chão". The base saw only legal text, so general Portuguese pretraining
+(§9.3) is the next lever.
+
 ```sh
 uv run --extra lab python -m agavus.model sft --run BASE --out CANDIDATE \
   --bundle BUNDLE --train TRAIN.jsonl --eval DEV.jsonl --one-pass
