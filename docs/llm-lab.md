@@ -555,7 +555,8 @@ review is retried one turn at a time with its actual preceding conversation. For
 passing legal response a second local call checks its sufficiency. For citations it reads
 the question, actual history, excerpt and reference independently of the initial grade. It
 requires an exhaustive list only when the question asks for one. The content must support the
-specific request. For everyday conversations
+specific request. An incomplete or malformed support verdict is retried once with three
+structured choices. An explicit uncertain verdict earns no point. For everyday conversations
 Inkling is the sole judge of Agathe's final text. Each completed call is committed
 locally and has a stable identifier for resuming an interrupted run.
 

@@ -162,10 +162,35 @@ def _assessment(transcript: Transcript, index: int, evidence: str) -> str:
     )
   if index:
     fields["histórico"] = transcript.context(index)
-  reply = _ask(instruction + json.dumps(fields, ensure_ascii=False), 512)
+  prompt = instruction + json.dumps(fields, ensure_ascii=False)
+  reply = _ask(prompt, 512)
   token = re.match(r"(sim|não|incerto)\b", reply.content.strip().strip("*").casefold())
-  decision = token[1] if reply.complete and token else "incerto"
-  return encoded([decision, reply.seconds, reply.input_tokens, reply.output_tokens])
+  if reply.complete and token:
+    return encoded([token[1], reply.seconds, reply.input_tokens, reply.output_tokens])
+  choices = ["sim", "não", "incerto"]
+  schema: dict[str, object] = {
+    "type": "object",
+    "properties": {"decisao": {"type": "string", "enum": choices}},
+    "required": ["decisao"],
+    "additionalProperties": False,
+  }
+  retry = _ask(prompt + "\nDevolva o veredito no campo decisao.", 1536, schema)
+  decision = "incerto"
+  if retry.complete:
+    try:
+      value = json.loads(retry.content)
+    except json.JSONDecodeError:
+      value = None
+    if isinstance(value, dict) and value.get("decisao") in choices:
+      decision = value["decisao"]
+  return encoded(
+    [
+      decision,
+      reply.seconds + retry.seconds,
+      reply.input_tokens + retry.input_tokens,
+      reply.output_tokens + retry.output_tokens,
+    ]
+  )
 
 
 def reconcile(journal: Journal, key: str, first: Review, transcript: Transcript) -> Review:

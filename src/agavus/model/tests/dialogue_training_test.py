@@ -170,3 +170,27 @@ def test_citation_confirmation_judges_sufficiency_independently(
   assert "comentário privado" not in seen[0]
   assert "somente quando o pedido exigir todos os itens" in seen[0]
   assert CASE.turns[0].user in seen[0] and TEXT in seen[0]
+
+
+@pytest.mark.parametrize(
+  ("first", "complete", "expected"), [("...", False, "não"), ("INCERTO", True, "incerto")]
+)
+def test_incomplete_confirmation_retries_but_genuine_uncertainty_counts(
+  first: str, complete: bool, expected: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+  calls: list[str] = []
+
+  def judge(
+    instruction: str, limit: int, schema: dict[str, object] | None = None
+  ) -> local_review.Response:
+    calls.append(instruction)
+    if schema is None:
+      return local_review.Response(first, 1, 2, 3, complete)
+    assert calls[0] in instruction and "incerto" in str(schema)
+    return local_review.Response('{"decisao":"não"}', 4, 5, 6, True)
+
+  monkeypatch.setattr(local_review, "_ask", judge)
+  transcript = Transcript(CASE, _sources(), [TEXT, "outra resposta"])
+  assert local_review._assessment(transcript, 0, "") == encoded(
+    [expected, 1, 2, 3] if complete else [expected, 5, 7, 9]
+  )
