@@ -155,6 +155,7 @@ def tune(
   """Fine-tune `model` in place on answers; history is (step, train, held-out) masked loss.
 
   With steps=None, visit every row once in seed order, including the final partial batch.
+  With `held_out`, the weights end as they were at the check with the lowest held-out loss.
   """
   if not conversations:
     raise ValueError("no conversations to tune on")
@@ -187,13 +188,28 @@ def tune(
     return total / max(1, int((targets != IGNORED).sum()))
 
   fixed, watched = _sample(conversations), _sample(held_out)
+  best: list[Tensor] = []
+  lowest = float("inf")
 
   def check() -> tuple[float, float]:
-    return masked_loss(model, tokenizer, fixed), masked_loss(model, tokenizer, watched)
+    nonlocal lowest
+    found = masked_loss(model, tokenizer, fixed), masked_loss(model, tokenizer, watched)
+    if found[1] < lowest:
+      lowest = found[1]
+      best[:] = [weight.detach().to("cpu", copy=True) for weight in model.parameters()]
+    return found
 
   history = descend(
     model.parameters(), mistake, settings, steps=updates, check=check if held_out else None
   )
+  if not best:
+    return model, history
+  if updates % settings.check_every:
+    history.append((updates, *check()))
+  if history[-1][2] > lowest:
+    with torch.no_grad():
+      for weight, kept in zip(model.parameters(), best, strict=True):
+        weight.copy_(kept.to(weight.device))
   return model, history
 
 

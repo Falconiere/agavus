@@ -30,6 +30,7 @@ from agavus.model.dialogues.supervision import prepare
 from agavus.model.federal import save_bytes
 from agavus.model.law_search import SEARCH_FILE
 from agavus.model.report import THREADS
+from agavus.model.sft import load_conversations
 from agavus.model.tokenizer import TOKENIZER_FILE
 
 BASELINE = "q-chat-context-v2-100m"
@@ -47,6 +48,9 @@ def _args(arguments: Sequence[str], data: Path) -> argparse.Namespace:
   parser.add_argument("--run", type=Path, default=data / "lab/runs" / BASELINE)
   parser.add_argument("--bundle", type=Path, default=data / BUNDLE)
   parser.add_argument("--legal", choices=("chat", "agathe", "bge"), default="chat")
+  parser.add_argument(
+    "--everyday", type=Path, help="teacher everyday dialogues for prepare (teach-everyday)"
+  )
   return parser.parse_args(arguments)
 
 
@@ -174,7 +178,8 @@ def run_dialogues(arguments: Sequence[str]) -> int:
       registry.freeze(f"pilot/{examiner_id()}", judge_versions() | {"suite": fingerprint(manifest)})
       return pilot(cases, laws, folder, options.judge, examiner_id())
     elif options.action == "prepare":
-      print(prepare(cases, laws, data, folder / "sft"))
+      everyday = load_conversations(options.everyday) if options.everyday else []
+      print(prepare(cases, laws, data, folder / "sft", everyday))
     elif options.action == "report":
       report = _report(cases, folder, options.run, options.split, options.legal)
       output = json.dumps(report, indent=2, ensure_ascii=False)

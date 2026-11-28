@@ -18,6 +18,10 @@ from agavus.model.sft import SFT_DIR, Conversation, load_conversations, save_con
 from agavus.model.sft_context import cited, question_of
 
 LICENSE = "Autoria sintética do laboratório; legislação pública do Planalto"
+# Each authored row repeats at most this often: ~850 copies made the model recite them.
+MAX_COPIES = 4
+# Every this-many-th teacher everyday dialogue is held out for checkpoint selection.
+EVERYDAY_DEV_EVERY = 20
 
 CONTRASTS = {
   f"{FAMILY_LAW}, art. 1.701": (
@@ -97,19 +101,49 @@ def teaching_examples(
   return [Conversation(tuple(turns), "synthetic:dialogue", case.id, LICENSE), *pairs]
 
 
-def prepare(cases: Sequence[Scenario], laws: Statutes, data: Path, folder: Path) -> dict[str, int]:
-  """All legacy cases are article-level. Verified spans are used only in authored supervision."""
+def mixed(
+  legacy: Sequence[Conversation],
+  authored: Sequence[Conversation],
+  everyday: Sequence[Conversation] = (),
+) -> list[Conversation]:
+  """Legacy and everyday rows once; authored rows up to MAX_COPIES times toward equal weight."""
+  copies = min(MAX_COPIES, max(1, round(len(legacy) / max(1, len(authored)))))
+  return [*legacy, *everyday, *(copies * list(authored))]
+
+
+def prepare(
+  cases: Sequence[Scenario],
+  laws: Statutes,
+  data: Path,
+  folder: Path,
+  everyday: Sequence[Conversation] = (),
+) -> dict[str, int]:
+  """All legacy cases are article-level. Verified spans are used only in authored supervision.
+
+  Teacher `everyday` dialogues join training, except every EVERYDAY_DEV_EVERY-th one, which
+  joins development; any that repeats a reserved prompt is dropped.
+  """
   reserved = {
     laws.articles[t.ref].origin_ref for c in cases if c.split != "train" for t in c.turns if t.ref
   }
   prompts = {t.user.casefold() for c in cases if c.split != "train" for t in c.turns}
+
+  def unseen(conversation: Conversation) -> bool:
+    return all(
+      question_of(text).casefold() not in prompts
+      for role, text in conversation.turns
+      if role == "user"
+    )
+
   legacy = [
     c
     for c in load_conversations(data / SFT_DIR / "context-train.jsonl")
-    if c.origin_ref not in reserved
-    and all(question_of(text).casefold() not in prompts for role, text in c.turns if role == "user")
+    if c.origin_ref not in reserved and unseen(c)
   ]
-  report = {"legacy_article": len(legacy)}
+  daily = [c for c in everyday if unseen(c)]
+  held = daily[::EVERYDAY_DEV_EVERY]
+  trained = [c for i, c in enumerate(daily) if i % EVERYDAY_DEV_EVERY]
+  report = {"legacy_article": len(legacy), "everyday_teacher": len(daily)}
   for split in ("train", "dev"):
     subset = [c for c in cases if c.split == split]
     topics = [t for c in subset for t in c.turns if t.ref]
@@ -120,10 +154,7 @@ def prepare(cases: Sequence[Scenario], laws: Statutes, data: Path, folder: Path)
         if ref not in training_refs or laws.articles[ref].origin_ref in reserved:
           raise ValueError(f"paragraph contrast requires an exclusively training article: {ref}")
         examples.extend(paragraph_contrasts(laws.articles[ref], prompts_for_article))
-    # Equal sampling weight for authored dialogue/selection and the legacy article task.
     report[split] = len(examples)
-    if split == "train":
-      copies = max(1, round(len(legacy) / len(examples)))
-      examples = legacy + copies * examples
+    examples = mixed(legacy, examples, trained) if split == "train" else [*examples, *held]
     save_conversations(folder / f"{split}.jsonl", examples)
   return report

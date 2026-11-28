@@ -1,7 +1,7 @@
 """Exercise the candidate, training, public snapshot and judge calibration on synthetic data."""
 
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import pytest
@@ -17,7 +17,12 @@ from agavus.model.dialogues.local_review import Transcript, parse_review
 from agavus.model.dialogues.review import Grade
 from agavus.model.dialogues.scenarios import Scenario, Turn
 from agavus.model.dialogues.session import constraints, findings, outcome
-from agavus.model.dialogues.supervision import paragraph_contrasts, teaching_examples
+from agavus.model.dialogues.supervision import (
+  MAX_COPIES,
+  mixed,
+  paragraph_contrasts,
+  teaching_examples,
+)
 from agavus.model.law_search import Hit
 from agavus.model.passages import Extractor
 from agavus.model.tests.agathe_test import CONFIG
@@ -57,6 +62,16 @@ def test_same_article_contrasts_quote_only_the_labeled_clause() -> None:
     assert ("moradia." in row.turns[0][1]) != ("transporte." in row.turns[0][1])
   with pytest.raises(ValueError, match="ordered"):
     paragraph_contrasts(hit, list(reversed(prompts)))
+
+
+def test_authored_rows_repeat_at_most_max_copies_and_everyday_rows_once() -> None:
+  laws = _sources()
+  authored = teaching_examples(CASE, laws, [])
+  legacy = [replace(authored[0], source="rules:article:context")] * 1000
+  daily = [replace(authored[0], source="teacher:maritaca-S5:everyday")]
+  rows = mixed(legacy, authored, daily)
+  assert len(rows) == len(legacy) + len(daily) + MAX_COPIES * len(authored)
+  assert mixed(legacy[:1], authored) == [legacy[0], *authored]
 
 
 class Finder:

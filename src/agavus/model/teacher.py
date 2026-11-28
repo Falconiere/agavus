@@ -11,9 +11,10 @@ import json
 import random
 import re
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 
 import httpx
@@ -111,7 +112,7 @@ def parse_pairs(content: str) -> list[tuple[str, str]]:
   return kept
 
 
-def _ask(teacher: Teacher, body: dict[str, object], usage: Usage) -> str:
+def ask(teacher: Teacher, body: dict[str, object], usage: Usage) -> str:
   """The teacher's reply text, retrying transient failures with a growing pause."""
   for attempt in range(ATTEMPTS):
     try:
@@ -140,7 +141,7 @@ def teach(
 ) -> list[Conversation]:
   """Conversations for one article, each answer ending with the law's own citation."""
   origin_ref, text = article
-  pairs = parse_pairs(_ask(teacher, request_body(teacher, card, text), usage))
+  pairs = parse_pairs(ask(teacher, request_body(teacher, card, text), usage))
   citation = f"Fonte: {card.name}, art. {article_number(origin_ref, text)}."
   return [
     Conversation(
@@ -172,20 +173,71 @@ def choose_articles(
   return random.Random(seed).sample(pool, min(limit, len(pool)))
 
 
+Job = Callable[[Teacher, Usage], list[Conversation]]
+
+
+def gather(
+  key: str, jobs: Sequence[Job], *, workers: int, label: str, pairs: int = 3
+) -> tuple[list[Conversation], Usage]:
+  """Run teacher `jobs` concurrently; a failed call is counted and skipped, not fatal."""
+  usage = Usage()
+  conversations: list[Conversation] = []
+  with httpx.Client(timeout=180) as client, ThreadPoolExecutor(workers) as pool:
+    teacher = Teacher(client, key, pairs=pairs)
+    futures = [pool.submit(job, teacher, usage) for job in jobs]
+    for future in as_completed(futures):
+      try:
+        conversations.extend(future.result())
+      except (httpx.HTTPError, ValueError, KeyError) as error:
+        usage.failed += 1
+        print(f"{label}: skipped one call: {type(error).__name__}: {error}")
+  return conversations, usage
+
+
+def save_taught(label: str, out: Path, conversations: list[Conversation], usage: Usage) -> None:
+  """Save conversations sorted by origin and print what the run cost."""
+  save_conversations(out, sorted(conversations, key=lambda c: c.origin_ref))
+  print(
+    f"{label}: {usage.calls} calls, {usage.failed} failed, "
+    f"{len(conversations)} conversations; tokens {usage.prompt_tokens:,} in / "
+    f"{usage.completion_tokens:,} out ≈ R$ {usage.reais():.2f}\nsaved: {out}"
+  )
+
+
+def teacher_parser(prog: str, out: str) -> argparse.ArgumentParser:
+  """Options every teacher command shares: seed, concurrency and output file."""
+  parser = argparse.ArgumentParser(prog=f"python -m agavus.model {prog}")
+  parser.add_argument("--seed", type=int, default=0, help="which items are sampled, in order")
+  parser.add_argument("--workers", type=int, default=4, help="requests in flight")
+  parser.add_argument("--out", type=Path, help=f"JSONL (default: {out})")
+  return parser
+
+
+def teacher_key() -> str:
+  """The Maritaca key, or empty after telling how to set it."""
+  key = load_settings().maritaca_api_key
+  if not key:
+    print("lab: set MARITACA_API_KEY (see .env.example)")
+  return key
+
+
+def _article_job(
+  card: LawCard, article: tuple[str, str], teacher: Teacher, usage: Usage
+) -> list[Conversation]:
+  return teach(teacher, card, article, usage)
+
+
 def run_teach(arguments: Sequence[str]) -> int:
   """`teach --limit N --out FILE`: teacher conversations from laws used for training only."""
-  parser = argparse.ArgumentParser(prog="python -m agavus.model teach")
+  parser = teacher_parser("teach", "data/lab/sft/teacher-pilot.jsonl")
   parser.add_argument("--limit", type=int, default=50, help="articles to send (default: 50)")
   parser.add_argument("--pairs", type=int, default=3, help="pairs per article")
-  parser.add_argument("--seed", type=int, default=0, help="which articles are sampled")
-  parser.add_argument("--workers", type=int, default=4, help="requests in flight")
-  parser.add_argument("--out", type=Path, help="JSONL (default: data/lab/sft/teacher-pilot.jsonl)")
   options = parser.parse_args(list(arguments))
-  settings = load_settings()
-  if not settings.maritaca_api_key:
-    print("lab: set MARITACA_API_KEY (see .env.example)")
+  key = teacher_key()
+  if not key:
     return 1
-  cards, articles = load_rule_sources(settings.data_dir)
+  data_dir = load_settings().data_dir
+  cards, articles = load_rule_sources(data_dir)
   _, held_out = split_by_law(rule_conversations(cards, articles, seed=0))
   chosen = choose_articles(
     cards,
@@ -194,22 +246,11 @@ def run_teach(arguments: Sequence[str]) -> int:
     limit=options.limit,
     seed=options.seed,
   )
-  usage = Usage()
-  conversations: list[Conversation] = []
-  with httpx.Client(timeout=180) as client, ThreadPoolExecutor(options.workers) as pool:
-    teacher = Teacher(client, settings.maritaca_api_key, pairs=options.pairs)
-    jobs = [pool.submit(teach, teacher, card, article, usage) for card, article in chosen]
-    for job in as_completed(jobs):
-      try:
-        conversations.extend(job.result())
-      except (httpx.HTTPError, ValueError, KeyError) as error:
-        usage.failed += 1
-        print(f"teach: skipped one article: {type(error).__name__}: {error}")
-  out = options.out or settings.data_dir / SFT_DIR / "teacher-pilot.jsonl"
-  save_conversations(out, sorted(conversations, key=lambda c: c.origin_ref))
-  print(
-    f"teach: {len(chosen)} articles, {usage.calls} calls, {usage.failed} failed, "
-    f"{len(conversations)} conversations; tokens {usage.prompt_tokens:,} in / "
-    f"{usage.completion_tokens:,} out ≈ R$ {usage.reais():.2f}\nsaved: {out}"
+  jobs = [partial(_article_job, card, article) for card, article in chosen]
+  conversations, usage = gather(
+    key, jobs, workers=options.workers, label="teach", pairs=options.pairs
   )
+  print(f"teach: {len(chosen)} articles")
+  out = options.out or data_dir / SFT_DIR / "teacher-pilot.jsonl"
+  save_taught("teach", out, conversations, usage)
   return 0

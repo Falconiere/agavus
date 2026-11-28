@@ -154,6 +154,11 @@ NEGATIVES = (
 )
 
 
+def reserved_subjects() -> tuple[str, ...]:
+  """Casefolded everyday subjects of the development and test situations."""
+  return tuple(row[2].casefold() for row in _rows("everyday.txt") if row[0] != "train")
+
+
 def scenarios() -> tuple[Scenario, ...]:
   """1,000 reserved dialogues and independent development and training families."""
   everyday = zip(_rows("everyday.txt"), _rows("everyday_answers.txt"), strict=True)

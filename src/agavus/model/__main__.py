@@ -34,6 +34,7 @@ from agavus.model.chat_eval import run_eval_chat
 from agavus.model.checkpoint import load_checkpoint
 from agavus.model.data import Split, load_articles, load_case_texts, split_articles
 from agavus.model.dialogues.cli import run_dialogues
+from agavus.model.dialogues.everyday_teacher import run_teach_everyday
 from agavus.model.dialogues.prose import run_prose
 from agavus.model.extra import fetch_wikipedia, save_wikipedia, without_leaks
 from agavus.model.federal import fetch_federal
@@ -440,6 +441,8 @@ def run_sft(arguments: list[str]) -> int:
     "history": history,
     "masked_loss_held_out": loss,
   }
+  if history:
+    tuned["best_step"] = min(history, key=lambda row: row[2])[0]
   if options.one_pass:
     tuned["sampling"] = "one seeded permutation of all training rows"
   save_run(options.out, model, tuned)
@@ -471,6 +474,7 @@ def main(arguments: list[str]) -> int:
     "build-sft-context": run_build_sft_context,
     "sft": run_sft,
     "teach": run_teach,
+    "teach-everyday": run_teach_everyday,
   }
   name = arguments[0] if arguments else "bigram"
   if name not in experiments:

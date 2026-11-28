@@ -108,6 +108,26 @@ def test_tune_lowers_the_masked_loss_in_place() -> None:
   assert masked_loss(model, TOKENIZER, [CONVERSATION]) == pytest.approx(history[-1][2])
 
 
+def test_tune_ends_with_the_weights_of_the_lowest_held_out_check(
+  monkeypatch: pytest.MonkeyPatch,
+) -> None:
+  model = start(TOKENIZER, CONFIG)
+  checks = iter([3.0, 3.0, 1.0, 1.0, 2.0, 2.0])
+  kept: list[torch.Tensor] = []
+
+  def scripted(found: object, tokenizer: Tokenizer, rows: Sequence[Conversation]) -> float:
+    value = next(checks)
+    if value == 1.0 and not kept:
+      kept.append(model.parameters()[0].detach().clone())
+    return value
+
+  monkeypatch.setattr(sft, "masked_loss", scripted)
+  settings = TuneConfig(rate=1e-2, batch=2, check_every=10)
+  _, history = tune(model, [CONVERSATION], settings, steps=30, held_out=[CONVERSATION])
+  assert [held for _, _, held in history] == [3.0, 1.0, 2.0]
+  assert torch.equal(model.parameters()[0].detach(), kept[0])
+
+
 def test_conversations_need_known_roles_and_provenance() -> None:
   with pytest.raises(ValueError):
     Conversation((("system", "x"),), "s", "ref", PUBLIC_DOMAIN)

@@ -376,8 +376,9 @@ conversation keeps its `origin_ref` and the public-domain license. Every tenth l
 is held out whole for evaluation, so no law sits on both sides.
 `uv run python -m agavus.model build-sft` writes `data/lab/sft/rules-train.jsonl` and
 `rules-eval.jsonl`; `uv run python -m agavus.model sft --run <base> --out <dir>` tunes a run
-on them (rate 1e-4 by default) and saves it with `"chat": true`. The local chat then sends
-the turns and stops at `<|end|>`.
+on them (rate 1e-4 by default) and saves it with `"chat": true`. Every `check_every` updates
+it measures the held-out loss and ends with the weights of the lowest check, recorded as
+`best_step` in `run.json`. The local chat then sends the turns and stops at `<|end|>`.
 
 Agathe answers from retrieved articles placed in its context, not from memory
 (`model/law_search.py`, `model/sft_context.py`). `build-search` indexes every crawled Planalto
@@ -569,6 +570,18 @@ one seeded pass through the same files, including the last partial batch. A long
 prompt that would contain no target is windowed around the first answer. Both use
 the same sampling mix, optimizer settings and number of updates. The optional
 `dialogue-prose` command continues the base before the identical SFT step.
+
+**Memorization found 2026-11-28.** `prepare` used to repeat each authored row about 850 times
+to match the 78k legacy rows. The everyday training side has only eight situations, so
+156,128 rows held 74 distinct everyday answers. Train loss fell to 0.11 while development
+loss rose from 2.33 at step 100 to 3.09, and the tuned model answered "Oi, tudo bem?" with
+the cavaquinho line. Authored rows now repeat at most four times (`MAX_COPIES`), and the
+tuned run keeps its best development check. `teach-everyday --calls N` asks Maritaca S5 for
+five short dialogues per call by theme and by the five exam task kinds plus greetings. The
+prompt holds no source text, and any dialogue naming a development or test subject is dropped.
+`dialogues prepare --everyday FILE` adds them once each and sends every twentieth to
+development. A candidate built this way was designed after the reserved counts were seen.
+Compare it on development. A new reserved exam is needed before quoting a test score for it.
 
 ```sh
 uv run --extra lab python -m agavus.model sft --run BASE --out CANDIDATE \
