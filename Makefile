@@ -3,7 +3,7 @@
 
 install:
 	uv sync --extra dev
-	uv run pre-commit install
+	uv run pre-commit install --hook-type pre-commit --hook-type commit-msg
 
 lint:
 	uv run ruff check src scripts space

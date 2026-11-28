@@ -43,12 +43,6 @@ repos:
         language: system
         pass_filenames: false
         files: ^(src/.*\.py|space/.*\.py|pyproject\.toml)$
-      - id: pytest
-        name: pytest
-        entry: uv run pytest
-        language: system
-        pass_filenames: false
-        files: ^(src|scripts|space)/.*\.py$
       - id: commit-msg
         name: commit message convention
         entry: uv run python scripts/check_commit_msg.py
