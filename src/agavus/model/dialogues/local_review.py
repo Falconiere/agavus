@@ -143,15 +143,26 @@ def numeric(transcript: Transcript, journal: Journal, key: str) -> Review:
 
 
 def _assessment(transcript: Transcript, index: int, evidence: str) -> str:
-  fields: dict[str, object] = {**transcript.example(index), "comentário_do_professor": evidence}
+  fields: dict[str, object] = dict(transcript.example(index))
+  if transcript.case.turns[index].action == "citar":
+    instruction = (
+      "Leia a pergunta e o histórico. O trecho proposto traz informação concreta suficiente "
+      "para atender ao pedido específico? Para uma pergunta sobre em que algo consiste, uma "
+      "caracterização ou exemplos concretos pertinentes podem bastar. Exija a enumeração "
+      "completa somente quando o pedido exigir todos os itens. Mencionar o tema ou um efeito "
+      "jurídico diferente do pedido é insuficiente. A referência é um exemplo. Responda "
+      "apenas SIM, NÃO ou INCERTO.\n"
+    )
+  else:
+    fields["comentário_do_professor"] = evidence
+    instruction = (
+      "Uma pessoa fez a pergunta abaixo. A resposta proposta atende ao pedido? "
+      "Responda apenas SIM, NÃO ou INCERTO. Uma citação correta precisa responder "
+      "ao conteúdo específico da pergunta.\n"
+    )
   if index:
     fields["histórico"] = transcript.context(index)
-  instruction = (
-    "Uma pessoa fez a pergunta abaixo. A resposta proposta atende ao pedido? "
-    "Responda apenas SIM, NÃO ou INCERTO. Uma citação correta precisa responder "
-    "ao conteúdo específico da pergunta.\n" + json.dumps(fields, ensure_ascii=False)
-  )
-  reply = _ask(instruction, 512)
+  reply = _ask(instruction + json.dumps(fields, ensure_ascii=False), 512)
   token = re.match(r"(sim|não|incerto)\b", reply.content.strip().strip("*").casefold())
   decision = token[1] if reply.complete and token else "incerto"
   return encoded([decision, reply.seconds, reply.input_tokens, reply.output_tokens])

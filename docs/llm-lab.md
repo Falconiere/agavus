@@ -552,7 +552,9 @@ excerpts enter its payload. The public resolver reads statute references from th
 index and extracts the words from the corresponding Planalto HTML captures. The
 numeric judge and its evidence checks run on loopback Ollama. A malformed multi-turn
 review is retried one turn at a time with its actual preceding conversation. For a
-passing legal response a second local call checks that the content supports the
+passing legal response a second local call checks its sufficiency. For citations it reads
+the question, actual history, excerpt and reference independently of the initial grade. It
+requires an exhaustive list only when the question asks for one. The content must support the
 specific request. For everyday conversations
 Inkling is the sole judge of Agathe's final text. Each completed call is committed
 locally and has a stable identifier for resuming an interrupted run.

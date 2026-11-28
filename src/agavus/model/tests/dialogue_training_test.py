@@ -153,3 +153,20 @@ def test_malformed_judge_response_retries_only_missing_turns_with_history(
     local_review.numeric(transcript, journal, "case")
   assert local_review.numeric(transcript, journal, "case").turns == (GOOD, GOOD)
   assert attempts == [-1, 0, 1, 1]
+
+
+def test_citation_confirmation_judges_sufficiency_independently(
+  monkeypatch: pytest.MonkeyPatch,
+) -> None:
+  seen: list[str] = []
+
+  def judge(instruction: str, limit: int) -> local_review.Response:
+    seen.append(instruction)
+    return local_review.Response("SIM", 0.01, 10, 1, True)
+
+  monkeypatch.setattr(local_review, "_ask", judge)
+  transcript = Transcript(CASE, _sources(), [TEXT, "outra resposta"])
+  local_review._assessment(transcript, 0, "comentário privado da primeira avaliação")
+  assert "comentário privado" not in seen[0]
+  assert "somente quando o pedido exigir todos os itens" in seen[0]
+  assert CASE.turns[0].user in seen[0] and TEXT in seen[0]
