@@ -561,12 +561,14 @@ Use the 100M `q-planalto-djen-100m-60k` base and its matching self-contained tex
 bundle for training. `dialogues prepare` writes the SFT inputs once locally. The legacy
 context records retain their original article or ementa supervision. Authored
 training conversations provide the action and passage labels. Both candidates receive
-the same files, sampling mix, optimizer settings and number of updates. The optional
+one seeded pass through the same files, including the last partial batch. A long
+prompt that would contain no target is windowed around the first answer. Both use
+the same sampling mix, optimizer settings and number of updates. The optional
 `dialogue-prose` command continues the base before the identical SFT step.
 
 ```sh
 uv run --extra lab python -m agavus.model sft --run BASE --out CANDIDATE \
-  --bundle BUNDLE --train TRAIN.jsonl --eval DEV.jsonl --steps 2000
+  --bundle BUNDLE --train TRAIN.jsonl --eval DEV.jsonl --one-pass
 uv run --extra lab python -m agavus.model dialogues evaluate --run CANDIDATE --legal agathe
 uv run --extra lab python -m agavus.model dialogues report --run CANDIDATE --legal agathe
 uv run --extra lab python -m agavus.model dialogues select --run CANDIDATE --legal agathe

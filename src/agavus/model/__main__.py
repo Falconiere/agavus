@@ -395,7 +395,11 @@ def run_sft(arguments: list[str]) -> int:
   parser = argparse.ArgumentParser(prog="python -m agavus.model sft")
   parser.add_argument("--run", type=Path, required=True, help="base run folder")
   parser.add_argument("--out", type=Path, required=True, help="folder for the tuned run")
-  parser.add_argument("--steps", type=int, default=SFT_STEPS)
+  schedule = parser.add_mutually_exclusive_group()
+  schedule.add_argument("--steps", type=int, default=SFT_STEPS)
+  schedule.add_argument(
+    "--one-pass", action="store_true", help="one seeded shuffle of every record"
+  )
   parser.add_argument("--rate", type=float, default=defaults.rate, help="AdamW learning rate")
   parser.add_argument("--batch", type=int, default=defaults.batch, help="conversations per step")
   parser.add_argument("--device", default="cpu", help="cpu, cuda, ...")
@@ -418,8 +422,11 @@ def run_sft(arguments: list[str]) -> int:
     return 1
   model = placed(base, replace(base.config, device=options.device, bf16=options.bf16))
   settings = replace(defaults, rate=options.rate, batch=options.batch, log_every=LOG_EVERY)
-  print(f"sft: {len(train_set)} train, {len(held_out)} held-out, {options.steps} steps", flush=True)
-  model, history = tune(model, train_set, settings, steps=options.steps, held_out=held_out)
+  updates = len(range(0, len(train_set), settings.batch)) if options.one_pass else options.steps
+  print(f"sft: {len(train_set)} train, {len(held_out)} held-out, {updates} steps", flush=True)
+  model, history = tune(
+    model, train_set, settings, steps=None if options.one_pass else updates, held_out=held_out
+  )
   loss = masked_loss(model, model.tokenizer, held_out)
   print(f"masked loss held-out: {loss:.4f} nats per answer token")
   tuned: dict[str, object] = {key: record[key] for key in BASE_FIELDS if key in record}
@@ -427,12 +434,14 @@ def run_sft(arguments: list[str]) -> int:
     "chat": True,
     "base": options.run.resolve().name,
     "parameters": model.size(),
-    "steps": options.steps,
+    "steps": updates,
     "tune": {"rate": settings.rate, "batch": settings.batch, "seed": settings.seed},
     "conversations": {"train": len(train_set), "held_out": len(held_out)},
     "history": history,
     "masked_loss_held_out": loss,
   }
+  if options.one_pass:
+    tuned["sampling"] = "one seeded permutation of all training rows"
   save_run(options.out, model, tuned)
   return 0
 

@@ -1,11 +1,15 @@
 """Chat tuning on synthetic conversations: turn format, answer-only mask, loss, JSONL."""
 
+from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 import torch
+from tokenizers import Tokenizer
 from torch.nn.functional import cross_entropy
 
+from agavus.model import sft
 from agavus.model.agathe import END_ID, EVAL_BATCH, AgatheConfig, start
 from agavus.model.federal import PUBLIC_DOMAIN
 from agavus.model.sft import (
@@ -118,3 +122,39 @@ def test_jsonl_round_trip_keeps_every_field(tmp_path: Path) -> None:
   path.write_text('{"turns": [["user", 1]], "source": "s", "origin_ref": "r", "license": "l"}\n')
   with pytest.raises(ValueError, match=r"rules\.jsonl:1"):
     load_conversations(path)
+
+
+def test_shuffled_pass_uses_all_rows_once_including_partial_batch(
+  monkeypatch: pytest.MonkeyPatch,
+) -> None:
+  dataset = [replace(CONVERSATION, origin_ref=str(i)) for i in range(5)]
+  observed: list[int] = []
+  batch_sizes: list[int] = []
+
+  def capture(
+    tokenizer: Tokenizer,
+    conversations: Sequence[Conversation],
+    context: int,
+    *,
+    keep_answer: bool = False,
+  ) -> tuple[torch.Tensor, torch.Tensor]:
+    assert keep_answer
+    observed.extend(int(row.origin_ref) for row in conversations)
+    batch_sizes.append(len(conversations))
+    return rows(tokenizer, conversations, context, keep_answer=keep_answer)
+
+  monkeypatch.setattr(sft, "rows", capture)
+  tune(start(TOKENIZER, CONFIG), dataset, TuneConfig(batch=2), steps=None, held_out=[])
+  assert batch_sizes == [2, 2, 1]
+  assert (
+    observed == torch.randperm(len(dataset), generator=torch.Generator().manual_seed(0)).tolist()
+  )
+
+
+def test_one_pass_scores_an_answer_after_an_oversized_prompt() -> None:
+  very_long = replace(CONVERSATION, turns=(("user", QUESTION * 300), ("assistant", ANSWER)))
+  assert (rows(TOKENIZER, [very_long], CONFIG.context)[1] == IGNORED).all()
+  _, targets = rows(TOKENIZER, [very_long], CONFIG.context, keep_answer=True)
+  scored = targets.masked_select(targets != IGNORED).tolist()
+  assert scored == encode(TOKENIZER, ANSWER + END)[: len(scored)]
+  assert len(scored) > 1

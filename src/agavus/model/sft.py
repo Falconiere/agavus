@@ -8,6 +8,7 @@ end token, so the model learns to answer, not to write questions.
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
+from itertools import batched
 from pathlib import Path
 
 import torch
@@ -88,7 +89,11 @@ def encode_conversation(
 
 
 def rows(
-  tokenizer: Tokenizer, conversations: Sequence[Conversation], context: int
+  tokenizer: Tokenizer,
+  conversations: Sequence[Conversation],
+  context: int,
+  *,
+  keep_answer: bool = False,
 ) -> tuple[Tensor, Tensor]:
   """Inputs and next-token targets, one row each, IGNORED wherever the next token isn't masked.
 
@@ -98,7 +103,12 @@ def rows(
   cut = []
   for conversation in conversations:
     ids, mask = encode_conversation(tokenizer, conversation)
-    cut.append(([END_ID, *ids][: context + 1], [False, *mask][: context + 1]))
+    offset = 0
+    if keep_answer and not any(mask[:context]) and any(mask):
+      # Keep the end of a long prompt and the beginning of the actual answer.
+      offset = max(0, mask.index(True) - context // 2)
+    window = slice(offset, offset + context)
+    cut.append(([END_ID, *ids[window]], [False, *mask[window]]))
   width = max((len(ids) for ids, _ in cut), default=1)
   inputs: list[list[int]] = []
   targets: list[list[int]] = []
@@ -139,22 +149,37 @@ def tune(
   conversations: Sequence[Conversation],
   settings: TuneConfig,
   *,
-  steps: int,
+  steps: int | None,
   held_out: Sequence[Conversation],
 ) -> tuple[AgatheModel, History]:
   """Fine-tune `model` in place on answers; history is (step, train, held-out) masked loss.
 
-  Conversations are encoded with the model's own tokenizer.
+  With steps=None, visit every row once in seed order, including the final partial batch.
   """
   if not conversations:
     raise ValueError("no conversations to tune on")
+  if settings.batch < 1:
+    raise ValueError("batch size must be positive")
   tokenizer, device, context = model.tokenizer, model.config.device, model.config.context
   # Dropout draws from the global generator.
   torch.manual_seed(settings.seed)
+  one_pass = steps is None
+  permutation: list[int] = []
+  if one_pass:
+    shuffle = torch.Generator().manual_seed(settings.seed)
+    permutation = torch.randperm(len(conversations), generator=shuffle).tolist()
+  batches = batched(permutation, settings.batch)
+  updates = len(range(0, len(conversations), settings.batch)) if steps is None else steps
 
   def mistake(generator: torch.Generator) -> Tensor:
-    picks = torch.randint(len(conversations), (settings.batch,), generator=generator).tolist()
-    inputs, targets = rows(tokenizer, [conversations[pick] for pick in picks], context)
+    picks = (
+      next(batches)
+      if one_pass
+      else torch.randint(len(conversations), (settings.batch,), generator=generator).tolist()
+    )
+    inputs, targets = rows(
+      tokenizer, [conversations[pick] for pick in picks], context, keep_answer=one_pass
+    )
     scores = model.learning_scores(inputs.to(device))
     targets = targets.to(device).flatten()
     total = cross_entropy(scores.flatten(0, 1), targets, ignore_index=IGNORED, reduction="sum")
@@ -167,7 +192,7 @@ def tune(
     return masked_loss(model, tokenizer, fixed), masked_loss(model, tokenizer, watched)
 
   history = descend(
-    model.parameters(), mistake, settings, steps=steps, check=check if held_out else None
+    model.parameters(), mistake, settings, steps=updates, check=check if held_out else None
   )
   return model, history
 
