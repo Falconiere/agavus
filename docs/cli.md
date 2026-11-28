@@ -1,7 +1,7 @@
 # Agavus CLI
 
 Invoke commands from the repository root with `uv run agavus`. Running without arguments
-prints a greeting. The [quickstart](../README.md#run-locally) builds a public demo corpus.
+prints nothing. The [quickstart](../README.md#run-locally) builds a public demo corpus.
 
 | Command or option | Behavior |
 | --- | --- |

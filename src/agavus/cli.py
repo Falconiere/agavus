@@ -1,4 +1,4 @@
-"""CLI: greeting by default; corpus, model, and answer subcommands.
+"""CLI for corpus, model, and answer subcommands.
 
 Global flags: --explain (decision trace) and --json (typed output),
 per docs/cli.md. Exit codes for -p: 0 accept · 10 defer · 20 reject · 1 error.
@@ -27,7 +27,6 @@ from agavus.evals.passageset import FRESH
 from agavus.evals.retrieval import TOP_K, evaluate_citations, evaluate_retrieval
 from agavus.evals.retrievalset import DEV, RETRIEVAL_VERSION
 from agavus.evals.run import evaluate, gold_mappings
-from agavus.greeting.greet import greet
 from agavus.publish.bootstrap import bootstrap_corpus
 from agavus.publish.export import stage_release, upload
 from agavus.publish.router_gate import ensure_router_passes
@@ -408,5 +407,4 @@ def main(argv: Sequence[str] | None = None) -> int:
   handler = handlers.get(args.command)
   if handler is not None:
     return handler()
-  print(greet(settings.name))
   return 0

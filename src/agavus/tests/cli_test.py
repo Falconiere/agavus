@@ -33,9 +33,9 @@ class FakeClassifier:
     return {"F": 0.0, "M": 1.0, "O": 0.0}
 
 
-def test_default_greets(capsys: pytest.CaptureFixture[str]) -> None:
+def test_default_is_quiet(capsys: pytest.CaptureFixture[str]) -> None:
   assert cli.main([]) == 0
-  assert "Hello, world!" in capsys.readouterr().out
+  assert capsys.readouterr().out == ""
 
 
 def test_ingest_datajud_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
