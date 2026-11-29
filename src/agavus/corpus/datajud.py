@@ -273,11 +273,6 @@ def finish_month(state: WalkState, *, had_hits: bool) -> WalkState:
   return WalkState(None, state.newest, False, previous_month(current), empty)
 
 
-def stalled(state: WalkState) -> bool:
-  """True when this run has only seen empty months and should stop without freezing."""
-  return state.empty_months >= EMPTY_MONTHS and state.newest is None and not state.done
-
-
 def format_unknown(subjects: tuple[tuple[str, str], ...]) -> tuple[str, ...]:
   """Top TPU codes on this batch that are not in the curated table."""
   counts: dict[tuple[str, str], int] = {}

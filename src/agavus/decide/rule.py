@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from agavus.decide.losses import accept_action, build_matrix, validate_safety
-from agavus.taxonomy.areas import OUT_OF_SCOPE, routing_areas
+from agavus.taxonomy.areas import OUT_OF_SCOPE
 
 
 @dataclass(frozen=True)
@@ -54,8 +54,3 @@ def thresholds(area_code: str) -> tuple[float, float]:
   alpha = (lambda_pn - lambda_bn) / ((lambda_pn - lambda_bn) + (lambda_bp - lambda_pp))
   beta = (lambda_bn - lambda_nn) / ((lambda_bn - lambda_nn) + (lambda_np - lambda_bp))
   return alpha, beta
-
-
-def routing_codes() -> tuple[str, ...]:
-  """Areas that can be accepted (registry-driven)."""
-  return tuple(area.code for area in routing_areas())

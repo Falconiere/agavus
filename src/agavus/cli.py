@@ -383,7 +383,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-  """Entry point: no args greets; subcommands run corpus pipelines."""
+  """Entry point: subcommands run corpus pipelines; no args exits 0."""
   args = _parser().parse_args(argv)
   settings = load_settings()
   if args.pergunta is not None:
