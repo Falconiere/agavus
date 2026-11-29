@@ -10,7 +10,8 @@
 #   watch_fluency.sh load            # host load + GPU util/memory
 #   watch_fluency.sh snap            # one-shot: last 20 log lines + GPU + load (no follow)
 #
-# Ctrl+C stops watching only; training runs detached (nohup) and keeps going.
+# Ctrl+C / closing the panel only detaches; the tmux session and training keep running
+# on the box. Reattach by running the script again (tmux new -A attaches if present).
 set -euo pipefail
 
 MODE="${1:-train_full.log}"
@@ -24,9 +25,17 @@ SSH=(ssh -i "$HOME/.ssh/gpu_macmini" -o IdentitiesOnly=yes -o BatchMode=yes
      -o StrictHostKeyChecking=accept-new -o ConnectTimeout=25 -p "$PORT" "$USER@$IP")
 
 case "$MODE" in
-  gpu)  "${SSH[@]}" 'watch -n2 nvidia-smi' ;;
-  disk) "${SSH[@]}" 'tail -f /var/log/gpubr-disk.log' ;;
-  load) "${SSH[@]}" 'watch -n2 "cat /proc/loadavg; nvidia-smi --query-gpu=utilization.gpu,memory.used,clocks.sm --format=csv,noheader"' ;;
-  snap) "${SSH[@]}" 'tail -n 20 /workspace/local/fluency/train_full.log; echo GPU:$(nvidia-smi --query-gpu=memory.used,utilization.gpu --format=csv,noheader); echo load:$(cat /proc/loadavg)' ;;
-  *)    "${SSH[@]}" "tail -f /workspace/local/fluency/$MODE" ;;
+  gpu)  REMOTE='tmux new-session -A -s gpu "watch -n2 nvidia-smi"' ;;
+  disk) REMOTE='tmux new-session -A -s disk "tail -f /var/log/gpubr-disk.log"' ;;
+  load) REMOTE='tmux new-session -A -s load "watch -n2 cat /proc/loadavg"' ;;
+  snap) REMOTE='tail -n 20 /workspace/local/fluency/train_full.log; echo GPU:$(nvidia-smi --query-gpu=memory.used,utilization.gpu --format=csv,noheader); echo load:$(cat /proc/loadavg)' ;;
+  *)    REMOTE="tmux new-session -A -s watch \"tail -f /workspace/local/fluency/$MODE\"" ;;
 esac
+# Follow-modes attach to a persistent tmux session ON the box (tmux new -A: attach if
+# present, create if not), so they survive disconnects. snap is a one-shot (no tmux).
+# Detach a tmux session with Ctrl-b then d — it keeps running on the box.
+if [ "$MODE" = "snap" ]; then
+  "${SSH[@]}" "$REMOTE"
+else
+  "${SSH[@]}" -t "$REMOTE"
+fi
