@@ -24,6 +24,24 @@ Non-goals:
 - Replacing the live router or changing `answer/`, `decide/` or the Space. Agathe's answers
   are lab output, never user answers, until a separate design change after evaluation.
 
+### Addendum 2026-11-29 — pt-BR fluency workstream (owner authorized)
+
+The owner authorized a **separate workstream** (Agathe conversational, pt-BR fluency;
+specs in `docs/research/pt-br-*`, workspace `/Volumes/Projects/ptbr-fluency/`) that
+**fine-tunes pretrained open weights** (Gemma-3-12B-it) on GPU Brasil. This is an explicit
+exception to goal 2's "no pretrained weights" for THIS workstream only; the from-scratch
+legal Agathe lab above is unchanged.
+
+Conditions (the lab's safeguards stay):
+
+- Data: GigaVerbo-v2 SFT `general` (Apache-2.0) admitted under §3's "openly licensed pt-BR
+  text", license recorded here; residual personal-data scan run (81/8000 dropped → 7,919
+  clean) plus 30 authored native dialogues (0 flagged). No raw corpus, no repo/HF tokens.
+- Weights: Gemma-3-12B-it fetched locally and uploaded by SSH; no HF token on the machine.
+- No publishing the tuned model without a further design change; memorization test before
+  it leaves the training disk (§2 ban stays).
+- Every GPU deploy/delete still needs per-action approval (`gpu-brasil.md`).
+
 ## 2. Isolation rules
 
 For scripts written before the package rename, replace `agavus.lab` or
