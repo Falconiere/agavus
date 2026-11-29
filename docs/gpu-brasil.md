@@ -162,6 +162,36 @@ symlinks and permissions sync badly. Rebuild it from `setup.sh` and `uv.lock`.
   ship an older one where `cuda.is_available()` is true but training fails:
   test a real matrix product.
 
+## Persisting sessions (tmux)
+
+Training itself runs under `nohup` and survives disconnects. Interactive work —
+the log watcher (`scripts/watch_fluency.sh`), a long SSH command, a manual run —
+dies when the terminal or Rex panel closes. Run those inside **tmux** so they
+persist and can be reattached.
+
+Install:
+
+| Where | Command |
+| --- | --- |
+| macmini (Homebrew) | `brew install tmux` |
+| GPU box (minimal image) | `apt-get update && apt-get install -y tmux` |
+
+Persist the watcher on the macmini (session name matches the Rex panel):
+
+```sh
+tmux new -s agavus-training-watch        # create + enter the session
+scripts/watch_fluency.sh                 # or: watch_fluency.sh gpu / load / snap
+# detach: Ctrl-b then d   (watcher keeps running)
+tmux attach -t agavus-training-watch     # reattach later
+tmux ls                                  # list sessions
+tmux kill-session -t agavus-training-watch   # stop the watcher
+```
+
+On the GPU box, wrap long commands the same way: SSH in, `tmux new -s train`,
+run the command, detach (`Ctrl-b d`); after a reconnect (IP/port may change)
+SSH back in and `tmux attach -t train`. A detached tmux session keeps the
+process alive even if the SSH link drops.
+
 ## Incidents
 
 Leaked API key: the user revokes it in the panel (API Keys), then checks
