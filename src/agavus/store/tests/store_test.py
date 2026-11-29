@@ -1,0 +1,97 @@
+"""Tests for the unified store ingest (co-located, tmp dirs, synthetic workspace)."""
+
+import json
+import sqlite3
+from pathlib import Path
+
+from agavus.store import ingest
+
+TRANSCRIPT = """# Item X1 — assistente A
+
+_condição: neutral | temp=0.7 top_p=0.9 max_tokens=600 | seed=42_
+
+## Turno 1
+
+**usuário:** oi
+
+**assistente:** Olá!
+
+---
+
+Tchau!
+
+---
+_gerado em 2026-11-29 10:00:00 | wall 1.0s_
+"""
+
+
+def workspace(root: Path) -> Path:
+  ws = root / "ws"
+  (ws / "transcripts" / "A").mkdir(parents=True)
+  reg = {
+    "models": [
+      {
+        "id": "M1",
+        "blind": "A",
+        "name": "test-model",
+        "base": "synthetic",
+        "family": "test",
+        "params_b": 1.0,
+        "source": "fixture",
+        "access": "local",
+        "license": "MIT",
+        "notes": "",
+      }
+    ],
+    "runs": {"round1": ["M1"]},
+    "items": [
+      {"id": "X1", "turns": ["oi"], "dim": "A · Register", "title": "synthetic", "notes": "fixture"}
+    ],
+    "round2": [],
+    "decisions": [
+      {"subject": "s", "decision": "d", "authority": "test", "decided_at": "2026-11-29"}
+    ],
+    "config": {"temp": 0.7},
+  }
+  (ws / "registry.json").write_text(json.dumps(reg), encoding="utf-8")
+  (ws / "blind_map.json").write_text(json.dumps({"M1": "A"}), encoding="utf-8")
+  (ws / "transcripts" / "A" / "X1.md").write_text(TRANSCRIPT, encoding="utf-8")
+  (ws / "scores.csv").write_text(
+    "item,model_blind_id,condition,score_1to5,CS,VAR,CULT,HALL,ORT,GER,REG,notes\n"
+    'X1,A,neutral,4,0,0,0,0,0,0,0,"ok"\n',
+    encoding="utf-8",
+  )
+  return ws
+
+
+def test_ingest_idempotent(tmp_path: Path) -> None:
+  ws = workspace(tmp_path)
+  first = ingest.ingest(ws, tmp_path / "data")
+  second = ingest.ingest(ws, tmp_path / "data")
+  assert first == second
+  assert first["transcripts"] == 1
+  assert first["scores"] == 1
+  assert first["decisions"] == 1
+  assert first["models"] == 1
+
+
+def test_parser_keeps_horizontal_rules() -> None:
+  turns = ingest.parse_turns(TRANSCRIPT)
+  assert len(turns) == 1
+  user, bot = turns[0]
+  assert user == "oi"
+  assert "Olá!" in bot
+  assert "Tchau!" in bot
+
+
+def test_round1_verdict_math(tmp_path: Path) -> None:
+  ws = workspace(tmp_path)
+  ingest.ingest(ws, tmp_path / "data")
+  conn = sqlite3.connect(tmp_path / "data" / "store" / "agathe.db")
+  row = conn.execute(
+    "SELECT mean, gates_json FROM verdicts WHERE authority LIKE 'gate math%' AND model_id IS NULL"
+  ).fetchone()
+  conn.close()
+  assert row is not None
+  assert row[0] == ingest.G0_MEAN
+  assert '"G3": false' in row[1]
