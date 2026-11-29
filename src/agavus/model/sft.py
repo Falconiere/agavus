@@ -63,11 +63,6 @@ def render_turns(turns: Sequence[tuple[str, str]]) -> str:
   return "".join(f"{ROLES[role]}{text}{END}" for role, text in turns)
 
 
-def render(conversation: Conversation) -> str:
-  """The conversation in turn format."""
-  return render_turns(conversation.turns)
-
-
 def prompt(user_text: str) -> str:
   """What the chat sends for a question: the user turn, then the assistant's role token."""
   return f"{USER}{user_text}{END}{ASSISTANT}"

@@ -8,7 +8,7 @@ import pytest
 
 from agavus.corpus.httpfixtures import mock_client
 from agavus.corpus.statutes import STATUTES
-from agavus.model.bundle import BUNDLE_FILE, Texts, federal_texts, write_bundle
+from agavus.model.bundle import BUNDLE_FILE, Texts, with_local, write_bundle
 from agavus.model.extra import LEAK_RUN
 from agavus.model.federal import (
   ADCT,
@@ -110,7 +110,7 @@ def test_local_federal_inputs_use_only_the_reference_bundle(tmp_path: Path) -> N
   base = Texts(("a", "b"), {"civil": ("extra",)})
   folder = write_federal_inputs(tmp_path, base, "synthetic")
   (folder / "unexpected.jsonl").write_text("invalid", encoding="utf-8")
-  merged = federal_texts(tmp_path)
+  merged = with_local(tmp_path, ["federal"])
   assert merged.statutes == base.statutes
   assert merged.extras == {**base.extras, "federal": ("synthetic",) * len(LAWS)}
 

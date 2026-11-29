@@ -19,7 +19,7 @@ from agavus.model.sft import (
   load_conversations,
   masked_loss,
   prompt,
-  render,
+  render_turns,
   rows,
   save_conversations,
   tune,
@@ -42,16 +42,16 @@ TOKENIZER = train_tokenizer([QUESTION, ANSWER, FOLLOW_UP, SECOND] * 5, 300)
 CONFIG = AgatheConfig(context=128, width=32, heads=4, kv_heads=2, layers=1)
 
 
-def test_render_and_prompt_use_the_turn_format() -> None:
+def test_render_turns_and_prompt_use_the_turn_format() -> None:
   pair = Conversation(CONVERSATION.turns[:2], "s", "ref", PUBLIC_DOMAIN)
-  assert render(pair) == f"<|user|>{QUESTION}<|end|><|assistant|>{ANSWER}<|end|>"
-  assert render(pair).startswith(prompt(QUESTION))
+  assert render_turns(pair.turns) == f"<|user|>{QUESTION}<|end|><|assistant|>{ANSWER}<|end|>"
+  assert render_turns(pair.turns).startswith(prompt(QUESTION))
   assert prompt(QUESTION) == f"<|user|>{QUESTION}<|end|><|assistant|>"
 
 
 def test_mask_marks_exactly_the_answers_and_their_end_tokens() -> None:
   ids, mask = encode_conversation(TOKENIZER, CONVERSATION)
-  assert ids == encode(TOKENIZER, render(CONVERSATION))
+  assert ids == encode(TOKENIZER, render_turns(CONVERSATION.turns))
   assert decode(TOKENIZER, [i for i, kept in zip(ids, mask, strict=True) if kept]) == (
     f"{ANSWER}{END}{SECOND}{END}"
   )

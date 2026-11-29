@@ -51,11 +51,6 @@ def with_local(data_dir: Path, names: Sequence[str]) -> Texts:
   return merged(read_bundle(data_dir / BUNDLE_FILE), data_dir, names)
 
 
-def federal_texts(data_dir: Path) -> Texts:
-  """Combine the frozen statute bundle with the local federal articles, without SQLite."""
-  return with_local(data_dir, ["federal"])
-
-
 def digest(path: Path) -> str:
   """SHA-256 of a file, to compare copies and to name the data in run records."""
   return hashlib.sha256(path.read_bytes()).hexdigest()

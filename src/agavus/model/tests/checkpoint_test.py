@@ -14,8 +14,8 @@ from agavus.model.bundle import (
   Texts,
   bundle_bytes,
   digest,
-  federal_texts,
   read_bundle,
+  with_local,
   write_bundle,
 )
 from agavus.model.checkpoint import load_checkpoint
@@ -100,7 +100,8 @@ def test_federal_run_checks_the_bundle_plus_local_federal_text(
   folder = write_federal_inputs(tmp_path, read_bundle(bundle), "Art. 1º Lei.")
   record = json.loads((run / "run.json").read_bytes())
   record["extras"] = ["civil", "federal"]
-  record["data_sha256"] = hashlib.sha256(bundle_bytes(federal_texts(tmp_path))).hexdigest()
+  texts = with_local(tmp_path, ["federal"])
+  record["data_sha256"] = hashlib.sha256(bundle_bytes(texts)).hexdigest()
   (run / "run.json").write_text(json.dumps(record))
   assert _load(run, bundle, tmp_path).size() > 0
   with pytest.raises(ValueError, match="SHA-256"):
