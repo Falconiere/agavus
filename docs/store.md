@@ -26,8 +26,10 @@ imply a lineage it does not have.
 - `models`, `runs`, `run_models` — candidates with base/source/license, eval runs.
 - `items`, `transcripts`, `scores` — the frozen pt-BR eval (42 + 2 English controls),
   blind transcripts, native-judge scores and flags.
-- `verdicts` — gate math (authority: computed) and user scoring summaries (authority
-  labeled; raw per-item CSV pending).
+- `verdicts` — gate math (authority: computed), user scoring summaries and LLM-judge
+  cross-checks (both authority-labeled; raw per-item CSV pending). A judge verdict is never
+  recorded as a user score: `ingest` replaces rows by model **and** authority, so the two
+  coexist and re-ingesting stays idempotent.
 - `decisions` — provenance ledger (substitutions, waivers, routing, naming).
 - `knowledge` — phase 3: read-only imports for the RAG track; each row must carry
   `origin_ref`, `license`, `lgpd_class` and pass a personal-data scan before landing.

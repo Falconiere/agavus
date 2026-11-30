@@ -46,6 +46,8 @@ class Item(TypedDict):
 
 
 class Round2(TypedDict):
+  """A post-round-1 scoring summary: the owner's native means or the judge cross-check."""
+
   model: str
   mean: float
   culture: float
@@ -53,6 +55,8 @@ class Round2(TypedDict):
   var: int
   gate: str
   note: str
+  authority: str
+  decided_at: str
 
 
 class Decision(TypedDict):
@@ -231,7 +235,7 @@ def round1_verdicts(conn: sqlite3.Connection) -> None:
 def ingest_round2(conn: sqlite3.Connection, entries: list[Round2]) -> None:
   for v in entries:
     conn.execute(
-      "DELETE FROM verdicts WHERE model_id=? AND authority LIKE 'user summary%'", (v["model"],)
+      "DELETE FROM verdicts WHERE model_id=? AND authority=?", (v["model"], v["authority"])
     )
     conn.execute(
       "INSERT INTO verdicts(run_id, model_id, mean, dim_means_json, flags_json, gates_json,"
@@ -244,8 +248,8 @@ def ingest_round2(conn: sqlite3.Connection, entries: list[Round2]) -> None:
         json.dumps({"CULT+HALL": v["cult_hall"], "VAR": v["var"]}),
         json.dumps({"gate": v["gate"]}),
         v["note"],
-        "user summary 2026-11-29 (raw CSV pending)",
-        "2026-11-29",
+        v["authority"],
+        v["decided_at"],
       ),
     )
 

@@ -24,6 +24,9 @@ Tchau!
 _gerado em 2026-11-29 10:00:00 | wall 1.0s_
 """
 
+# Two gate-math verdicts (combined + the one scored blind) plus the round-2 summary.
+EXPECTED_VERDICTS = 3
+
 
 def workspace(root: Path) -> Path:
   ws = root / "ws"
@@ -47,7 +50,19 @@ def workspace(root: Path) -> Path:
     "items": [
       {"id": "X1", "turns": ["oi"], "dim": "A · Register", "title": "synthetic", "notes": "fixture"}
     ],
-    "round2": [],
+    "round2": [
+      {
+        "model": "M1",
+        "mean": 3.5,
+        "culture": 3.0,
+        "cult_hall": 2,
+        "var": 0,
+        "gate": "G1",
+        "note": "judge cross-check",
+        "authority": "judge double pass",
+        "decided_at": "2026-11-30",
+      }
+    ],
     "decisions": [
       {"subject": "s", "decision": "d", "authority": "test", "decided_at": "2026-11-29"}
     ],
@@ -73,6 +88,7 @@ def test_ingest_idempotent(tmp_path: Path) -> None:
   assert first["scores"] == 1
   assert first["decisions"] == 1
   assert first["models"] == 1
+  assert first["verdicts"] == EXPECTED_VERDICTS
 
 
 def test_parser_keeps_horizontal_rules() -> None:
@@ -95,3 +111,15 @@ def test_round1_verdict_math(tmp_path: Path) -> None:
   assert row is not None
   assert row[0] == ingest.G0_MEAN
   assert '"G3": false' in row[1]
+
+
+def test_summary_verdict_keeps_its_own_authority(tmp_path: Path) -> None:
+  ws = workspace(tmp_path)
+  ingest.ingest(ws, tmp_path / "data")
+  ingest.ingest(ws, tmp_path / "data")
+  conn = sqlite3.connect(tmp_path / "data" / "store" / "agathe.db")
+  rows = conn.execute(
+    "SELECT authority, decided_at, gates_json FROM verdicts WHERE model_id='M1'"
+  ).fetchall()
+  conn.close()
+  assert rows == [("judge double pass", "2026-11-30", '{"gate": "G1"}')]
