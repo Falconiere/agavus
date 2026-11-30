@@ -42,6 +42,41 @@ Conditions (the lab's safeguards stay):
   it leaves the training disk (§2 ban stays).
 - Every GPU deploy/delete still needs per-action approval (`gpu-brasil.md`).
 
+### Fluency results, 2026-11-30 (`ptbr-fluency/phase0/RUNLOG.md` is the record)
+
+Judge means are the Claude Opus 5.5 (high effort) double-pass cross-check, never a substitute
+for the owner's native scores; the store keeps both, each labeled with its own authority. All
+three candidates were measured on the 14-item quick pass only, so the pre-registered
+regression criteria (full 42 + English controls) are still unmeasured.
+
+| Candidate | Recipe | Judge mean / culture | Verdict |
+| --- | --- | --- | --- |
+| G `sft-v1` | 7,919 GigaVerbo + 30 native, loss on the full text | 2.43 / 2.00 | below base D (2.71 / 2.12), Δ −0.29 |
+| H `sft-v2` | assistant-only masking, 4,000 GigaVerbo + 70 native ×8, 2 epochs | **3.29 / 2.88** | Δ +0.57 mean / +0.75 culture over D — **confounded**, see below |
+| I `sft-v2` + `dpo-v2` | DPO on 24 preference pairs, 3 epochs (loss → 1e-8) | 2.89 / 2.75 | no gain: Δ −0.39 mean vs H, cause undetermined |
+
+Two claims were withdrawn on 2026-11-30 after an independent Claude Opus 5.5 review of the
+session (findings and dispositions in `ptbr-fluency/phase0/RUNLOG.md`):
+
+- **The H-vs-D comparison is confounded.** H's transcripts were generated on the GPU box
+  (bnb 4-bit + PEFT, `max_new_tokens`), D's locally (MLX 4-bit, `max_tokens`), one sample per
+  item. The delta mixes tuning with runtime, so it is not yet evidence that SFT v2 beat its
+  base; a same-runtime base run is required.
+- **Every memorization verdict to date is void.** All probes used `SequenceMatcher(None, a, b)`,
+  whose `autojunk=True` default treats popular characters as junk in sequences of 200+
+  characters: measured on a 900-character verbatim Portuguese copy it returns **0** matched
+  characters instead of 901. `sft-v1`'s "clean" and both v2 verdicts therefore under-measured
+  overlap. The probes now run with `autojunk=False` behind a startup self-test, flag only a
+  span of ≥60 characters covering ≥85% of the shorter string **and** absent from the prompt (a
+  14-character phone-number reference supplied by the dialogue itself used to score 1.0), and
+  write timestamped per-case detail with the probe's own sha256. The corrected rule is
+  **pending owner approval**; verdicts under it are provisional. The replacement run probes all
+  70 authored dialogues and all 24 DPO targets exhaustively plus 150 seeded GigaVerbo rows,
+  rather than 30 sampled rows; its early output already shows verbatim recall of several
+  authored dialogues, so the ×8 repeat overfit them.
+
+§2's publishing ban is unchanged by any of this; these verdicts only ever governed local use.
+
 ## 2. Isolation rules
 
 For scripts written before the package rename, replace `agavus.lab` or
