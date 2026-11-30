@@ -233,10 +233,13 @@ def round1_verdicts(conn: sqlite3.Connection) -> None:
 
 
 def ingest_round2(conn: sqlite3.Connection, entries: list[Round2]) -> None:
+  """Replace every summary verdict with the export's rows.
+
+  Keying the delete on the authority text left a stale twin whenever that wording changed, so
+  the export is the source of truth: computed gate-math rows stay, summaries are rebuilt.
+  """
+  conn.execute("DELETE FROM verdicts WHERE authority NOT LIKE 'gate math%'")
   for v in entries:
-    conn.execute(
-      "DELETE FROM verdicts WHERE model_id=? AND authority=?", (v["model"], v["authority"])
-    )
     conn.execute(
       "INSERT INTO verdicts(run_id, model_id, mean, dim_means_json, flags_json, gates_json,"
       " summary, authority, decided_at) VALUES (?,?,?,?,?,?,?,?,?)",
