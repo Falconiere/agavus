@@ -258,23 +258,24 @@ def ingest_round2(conn: sqlite3.Connection, entries: list[Round2]) -> None:
 
 
 def ingest_decisions(conn: sqlite3.Connection, entries: list[Decision]) -> None:
+  """Replace the ledger rows the export covers; the export is the source of truth.
+
+  Matching on (subject, decision) left a contradictory twin whenever a decision was reworded —
+  observed 2026-11-30 as two "DPO v2 verdict" rows asserting opposite causes.
+  """
   for d in entries:
-    exists = conn.execute(
-      "SELECT 1 FROM decisions WHERE subject=? AND decision=?",
-      (d["subject"], d["decision"]),
-    ).fetchone()
-    if exists is None:
-      conn.execute(
-        "INSERT INTO decisions(subject, decision, authority, evidence, decided_at)"
-        " VALUES (?,?,?,?,?)",
-        (
-          d["subject"],
-          d["decision"],
-          d["authority"],
-          "gate_report.md addendum; RUNLOG.md; Jev asks",
-          d["decided_at"],
-        ),
-      )
+    conn.execute("DELETE FROM decisions WHERE subject=?", (d["subject"],))
+    conn.execute(
+      "INSERT INTO decisions(subject, decision, authority, evidence, decided_at)"
+      " VALUES (?,?,?,?,?)",
+      (
+        d["subject"],
+        d["decision"],
+        d["authority"],
+        "gate_report.md addendum; RUNLOG.md; Jev asks",
+        d["decided_at"],
+      ),
+    )
 
 
 def ingest(workspace: Path, data_dir: Path) -> dict[str, int]:

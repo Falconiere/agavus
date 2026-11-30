@@ -124,40 +124,53 @@ def test_round1_verdict_math(tmp_path: Path) -> None:
   assert '"G3": false' in row[1]
 
 
+SUMMARY_VERDICTS = (
+  "SELECT authority, decided_at, mean FROM verdicts WHERE model_id='M1'"
+  " AND authority NOT LIKE 'gate math%' ORDER BY decided_at"
+)
+
+
+def query_store(tmp_path: Path, sql: str) -> list[tuple[object, ...]]:
+  conn = sqlite3.connect(tmp_path / "data" / "store" / "agathe.db")
+  rows = conn.execute(sql).fetchall()
+  conn.close()
+  return rows
+
+
+def reingest_reworded(tmp_path: Path, section: str, field: str) -> dict[str, int]:
+  """Ingest, reword one registry field, ingest again: a reword must not leave a stale twin."""
+  ws = workspace(tmp_path)
+  data = tmp_path / "data"
+  ingest.ingest(ws, data)
+  reg = json.loads((ws / "registry.json").read_text(encoding="utf-8"))
+  for entry in reg[section]:
+    entry[field] = str(entry[field]) + " (reworded)"
+  (ws / "registry.json").write_text(json.dumps(reg), encoding="utf-8")
+  return ingest.ingest(ws, data)
+
+
 def test_summary_verdicts_keep_their_own_authority(tmp_path: Path) -> None:
   ws = workspace(tmp_path)
   ingest.ingest(ws, tmp_path / "data")
-  ingest.ingest(ws, tmp_path / "data")
-  conn = sqlite3.connect(tmp_path / "data" / "store" / "agathe.db")
-  rows = conn.execute(
-    "SELECT authority, decided_at, mean FROM verdicts WHERE model_id='M1'"
-    " AND authority NOT LIKE 'gate math%' ORDER BY decided_at"
-  ).fetchall()
-  conn.close()
-  assert rows == [
+  counts = ingest.ingest(ws, tmp_path / "data")
+  assert counts["verdicts"] == EXPECTED_VERDICTS
+  assert query_store(tmp_path, SUMMARY_VERDICTS) == [
     ("user native summary", "2026-11-29", 4.0),
     ("judge double pass", "2026-11-30", 3.5),
   ]
 
 
 def test_reworded_authority_does_not_duplicate(tmp_path: Path) -> None:
-  ws = workspace(tmp_path)
-  ingest.ingest(ws, tmp_path / "data")
-  reg = json.loads((ws / "registry.json").read_text(encoding="utf-8"))
-  for entry in reg["round2"]:
-    entry["authority"] = entry["authority"] + " (reworded)"
-  (ws / "registry.json").write_text(json.dumps(reg), encoding="utf-8")
-  counts = ingest.ingest(ws, tmp_path / "data")
-  conn = sqlite3.connect(tmp_path / "data" / "store" / "agathe.db")
-  authorities = [
-    row[0]
-    for row in conn.execute(
-      "SELECT authority FROM verdicts WHERE model_id='M1' AND authority NOT LIKE 'gate math%'"
-    )
-  ]
-  conn.close()
-  assert counts["verdicts"] == EXPECTED_VERDICTS
-  assert sorted(authorities) == [
-    "judge double pass (reworded)",
+  reingest_reworded(tmp_path, "round2", "authority")
+  assert [row[0] for row in query_store(tmp_path, SUMMARY_VERDICTS)] == [
     "user native summary (reworded)",
+    "judge double pass (reworded)",
+  ]
+
+
+def test_reworded_decision_does_not_duplicate(tmp_path: Path) -> None:
+  counts = reingest_reworded(tmp_path, "decisions", "decision")
+  assert counts["decisions"] == 1
+  assert query_store(tmp_path, "SELECT decision FROM decisions WHERE subject='s'") == [
+    ("d (reworded)",)
   ]
