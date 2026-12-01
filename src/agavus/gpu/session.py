@@ -223,10 +223,8 @@ def _fetch(ctx: Context) -> Outcome:
 def _cost(ctx: Context) -> None:
   if ctx.machine is None:
     return
-  ctx.tracker.cost = {
-    "charged_brl": provider.charged_brl(ctx.machine.instance_id),
-    "hours": round((time.monotonic() - ctx.tracker.started) / 3600, 2),
-  }
+  charged, hours = provider.usage(ctx.machine.instance_id)
+  ctx.tracker.cost = {"charged_brl": charged, "hours": hours}
   ctx.tracker.save()
 
 

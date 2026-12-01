@@ -7,6 +7,7 @@ import pytest
 
 from agavus.gpu import remote
 from agavus.gpu.box import BoxError, box_at, sha256
+from agavus.gpu.provider import _machine
 from agavus.gpu.session import Context, Plan, StageError, _connect, _training_message, _wait
 from agavus.gpu.state import Tracker
 
@@ -80,3 +81,11 @@ def test_a_run_that_never_started_reads_as_stopped() -> None:
     check=False,
   )
   assert done.stdout.splitlines()[:2] == ["stopped", "{}"]
+
+
+def test_machine_price_is_read_from_either_endpoint_shape() -> None:
+  listed = _machine({"name": "agavus-fluency", "price_per_hour_brl": 9.75})
+  single = _machine({"id": "1", "pricing": {"hourlyRateBrl": 9.75}, "connection": {"port": PORT}})
+  assert listed.price_per_hour_brl == single.price_per_hour_brl
+  assert single.instance_id == "1" and single.port == PORT
+  assert _machine({"pricing": {"hourlyRateBrl": True}}).price_per_hour_brl is None

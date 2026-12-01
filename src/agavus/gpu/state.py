@@ -53,7 +53,6 @@ class Tracker:
   cost: Json = field(default_factory=lambda: {"charged_brl": None, "hours": None})
   training: Json | None = None
   stages: list[Json] = field(default_factory=list)
-  started: float = field(default_factory=time.monotonic)
 
   def __post_init__(self) -> None:
     self.stages = [

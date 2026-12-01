@@ -92,6 +92,13 @@ def _number(value: object) -> float | None:
   return None
 
 
+def _price(row: dict[str, object]) -> float | None:
+  """The list endpoint names it `price_per_hour_brl`; one instance nests it under `pricing`."""
+  pricing = row.get("pricing")
+  nested = pricing.get("hourlyRateBrl") if isinstance(pricing, dict) else None
+  return _number(row.get("price_per_hour_brl")) or _number(nested)
+
+
 def _machine(row: dict[str, object]) -> Machine:
   link = row.get("connection")
   link = link if isinstance(link, dict) else {}
@@ -102,7 +109,7 @@ def _machine(row: dict[str, object]) -> Machine:
     gpu_key=str(row.get("gpu_model") or ""),
     status=str(row.get("status") or ""),
     label=str(row.get("gpu_model_label") or ""),
-    price_per_hour_brl=_number(row.get("price_per_hour_brl")),
+    price_per_hour_brl=_price(row),
     host=str(link.get("ip") or ""),
     port=port if isinstance(port, int) else 0,
     user=str(link.get("user") or ""),
@@ -124,11 +131,13 @@ def machine(instance_id: str) -> Machine:
   return _machine(data if isinstance(data, dict) else {})
 
 
-def charged_brl(instance_id: str) -> float | None:
-  """What the provider has charged for this instance so far."""
+def usage(instance_id: str) -> tuple[float | None, float | None]:
+  """(R$ charged so far, hours since the machine was created)."""
   data = _keyed("GET", f"/instances/{instance_id}/usage")
-  usage = data.get("data", data)
-  return _number(usage.get("total_charged_brl")) if isinstance(usage, dict) else None
+  found = data.get("data", data)
+  if not isinstance(found, dict):
+    return None, None
+  return _number(found.get("total_charged_brl")), _number(found.get("age_hours"))
 
 
 def deploy(choice: Offer, name: str, ssh_key_name: str, disk: str) -> None:
