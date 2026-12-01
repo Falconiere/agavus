@@ -52,22 +52,32 @@ def run_dir(run: str) -> str:
   return f"{WORK}/runs/{run}"
 
 
+def session_name(run: str) -> str:
+  """The tmux session that trains `run` on the machine (tmux rejects '.' and ':')."""
+  return "agathe-" + run.replace(".", "_").replace(":", "_")
+
+
 def train_status(run: str) -> str:
   """'done', 'running' or 'stopped', plus the latest progress JSON on the next line."""
   folder = run_dir(run)
   return (
     f"if test -f {folder}/DONE; then echo done; "
-    f"elif pgrep -f 'sft.py.*runs/{run}' >/dev/null; then echo running; else echo stopped; fi; "
+    f"elif tmux has-session -t ={session_name(run)} 2>/dev/null; then echo running; "
+    "else echo stopped; fi; "
     f"cat {folder}/progress.json 2>/dev/null || echo '{{}}'"
   )
 
 
 def start_training(run: str, flags: str) -> str:
+  """Train inside a tmux session, so it keeps going when SSH drops; attach to watch it."""
   folder = run_dir(run)
+  train = (
+    f"cd {WORK} && HF_HOME={ROOT}/hf {VENV} sft.py --model {MODEL_DIR} "
+    f"--data data/train.jsonl --out {folder} {flags} >> {folder}/train.log 2>&1"
+  )
   return (
-    f"mkdir -p {folder} && cd {WORK} && HF_HOME={ROOT}/hf nohup {VENV} sft.py "
-    f"--model {MODEL_DIR} --data data/train.jsonl --out {folder} {flags} "
-    f">> {folder}/train.log 2>&1 < /dev/null & echo started"
+    "command -v tmux >/dev/null || (apt-get update -qq && apt-get install -y -qq tmux); "
+    f"mkdir -p {folder} && tmux new-session -d -s {session_name(run)} '{train}' && echo started"
   )
 
 

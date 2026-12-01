@@ -1,5 +1,6 @@
 """Re-running a session resumes the same run, and stage helpers explain themselves plainly."""
 
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -67,3 +68,15 @@ def test_remote_snippets_target_the_run_folder() -> None:
   assert "runs/agathe-sft-x-e1" in remote.train_status("agathe-sft-x-e1")
   assert "--epochs 1" in remote.start_training("agathe-sft-x-e1", "--epochs 1")
   assert remote.MODEL_SHA256 in remote.WEIGHTS
+
+
+def test_a_run_that_never_started_reads_as_stopped() -> None:
+  # Linux pgrep matches its parent shell, whose command line holds the pattern; the check once
+  # reported "running" forever there. (macOS pgrep skips ancestors, so it passes here either way.)
+  done = subprocess.run(
+    ["sh", "-c", remote.train_status("agathe-sft-never-started")],
+    capture_output=True,
+    text=True,
+    check=False,
+  )
+  assert done.stdout.splitlines()[:2] == ["stopped", "{}"]

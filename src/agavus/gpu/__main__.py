@@ -5,9 +5,11 @@ import sys
 from pathlib import Path
 
 from agavus.config.settings import load_settings
+from agavus.gpu import tmux
 from agavus.gpu.session import Plan, run
 
 DATA = Path("phase1/data/sft_general_slice_clean.jsonl")
+ROOT = Path(__file__).resolve().parents[3]
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -25,11 +27,19 @@ def _parser() -> argparse.ArgumentParser:
     "--delete-when-done", action="store_true", help="delete the machine once the adapter is saved"
   )
   train.add_argument("--disk-timeout", type=float, default=45.0, help="minutes to wait for disk")
+  train.add_argument(
+    tmux.HERE, action="store_true", help="run in this terminal instead of the tmux session"
+  )
   return parser
 
 
 def main(argv: list[str] | None = None) -> int:
-  args = _parser().parse_args(argv)
+  raw = sys.argv[1:] if argv is None else argv
+  args = _parser().parse_args(raw)
+  if not args.here:
+    started = tmux.launch(raw, ROOT)
+    if started >= 0:
+      return started
   settings = load_settings()
   data: Path | None = args.data
   if data is None:
