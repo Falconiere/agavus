@@ -7,6 +7,7 @@
   <title>Agathe</title>
   <link rel="stylesheet" href="/chat.css">
   <script type="module" src="/chat.js"></script>
+  <script type="module" src="/fluency.js"></script>
 </head>
 <body>
   <aside id="history" aria-label="Histórico">
@@ -58,9 +59,21 @@
         <p>Escreva as primeiras palavras para a Agathe continuar de onde você parou.</p>
       </div>
     </div>
+    <details id="fluency">
+      <summary>Testar o português do modelo</summary>
+      <p>Geração neutra, separada das respostas jurídicas citadas.</p>
+      <p id="fluency-checkpoint">Checkpoint: carregando…</p>
+      <div id="fluency-prompts"></div>
+      <output id="fluency-output" aria-live="polite"></output>
+    </details>
     <footer>
       <p id="status" role="status"></p>
-      <form>
+      <details class="attachment">
+        <summary>Anexar documento</summary>
+        <label for="document-file">Arquivo de texto para consulta local</label>
+        <input id="document-file" type="file" accept="text/plain,.txt">
+      </details>
+      <form id="composer">
         <textarea id="message" aria-label="Mensagem" rows="1"
           placeholder="Escreva para a Agathe…" required></textarea>
         <button type="submit" class="icon send" aria-label="Enviar mensagem"
@@ -68,7 +81,7 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg>
         </button>
       </form>
-      <small>Modelo experimental de continuação de texto.</small>
+      <small id="mode-note">Modelo experimental de continuação de texto.</small>
     </footer>
   </main>
 
@@ -77,6 +90,7 @@
     <dl>
       <dt>Checkpoint ativo</dt><dd id="checkpoint">—</dd>
       <dt>Parâmetros</dt><dd id="parameters">—</dd>
+      <dt>Modo da fonte</dt><dd id="source-mode">—</dd>
       <dt>Tempo de geração</dt><dd id="elapsed">—</dd>
       <dt>Caracteres gerados</dt><dd id="count">—</dd>
       <dt>Caracteres por segundo</dt><dd id="rate">—</dd>

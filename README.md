@@ -43,6 +43,16 @@ With a trained Agathe checkpoint and its text bundle in `data/lab/`, run
 The local server streams text continuations on CPU. The browser saves conversations
 and their metrics. [Checkpoints and REST endpoints](docs/llm-lab.md#local-agathe-chat)
 
+Pilot `profile.json`/`weights.pt` checkpoints can be opened separately with
+`--pilot PATH --tokenizer PATH`. This mode always uses the extractive legal chat path;
+without the local search index and reranker it refuses to start rather than generating legal text.
+
+The local chat also accepts a plain-text document for **ephemeral document retrieval**. It permits
+at most 1,000,000 tokens under the active tokenizer, never stores or sends the document to the
+model, and returns only a verbatim matching paragraph with its document paragraph number (or
+defers). This is labeled separately from the official legal-source mode and is not native context
+or legal authority.
+
 ## Data and research
 
 Real case material belongs in the private data directory. The public Space uses bundled

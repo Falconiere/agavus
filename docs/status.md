@@ -15,7 +15,14 @@ uv run python -m agavus.status --port 8000
 
 The page polls `/api/status?fast=1` every 10 s (local sources: files, the store, `git` and
 `tmux`) and the full `/api/status` every 60 s, because the two slow panels call the GPU provider
-and the rented box. Any other path returns a JSON 404, and a failed request a JSON 500.
+and the rented box. Independently, its non-overlapping 1 s `/api/live` poll reads only atomic
+depth-pilot files: candidate rows, optional `activity.json` (`stage`, `detail`, `updated_at`), and
+the experimental fluency heartbeat. `training.json` holds only progress (`run`, `stage`, `step`,
+`total_steps`, `seconds_per_step`, `validation_loss`, `updated_at`); checkpoint-bound judge and
+held-out legal measurements live in optional atomic `training-quality.json`, so progress cannot
+overwrite evaluation evidence.
+On a live connection failure it retains the last successful rows and shows a banner. Any other
+path returns a JSON 404, and a failed request a JSON 500.
 
 ## Configuration
 
@@ -33,6 +40,8 @@ The slow panels need the owner's GPU Brasil setup from [gpu-brasil.md](gpu-brasi
 
 | Panel | Source |
 | --- | --- |
+| Live fluency training (research only) | Atomic heartbeat progress, per-step ETA, validation loss and freshness. Optional checkpoint-bound fluency/adequacy judge values and held-out legal scores come from the separate quality snapshot. It is never release, legal-answer, or safety evidence. |
+| Agathe training runs | Stage 2 `two-million` is shown first from `data/lab/depth-pilot/two-million/progress.json`, followed by stage 1 and archived 1B `wide`/`deep` comparisons. The panel shows per-run and cumulative token budgets, training duration and step time; `summary.json` also records the measured small-batch sweep, frozen 12-case dev comparison, LoRA/promotion evidence and a dated RTX 5090 quote. |
 | GPU | `GET /api/instances` through the owner's `fish` key wrapper |
 | Box log | only when exactly one instance is `running`: its SSH address from `GET /api/instances/name:<name>`, then `ssh` for `tail -n 25 /workspace/local/session.log` and `/workspace/disco.estado`; the last `=== stage` line is shown as the stage |
 | Memorization | every `phase1/logs/memorization_*.json`, oldest first (by `generated_at`, else file time): verdict, cases, flagged counts and the recorded rule |

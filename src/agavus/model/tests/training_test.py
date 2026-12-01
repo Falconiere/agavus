@@ -15,6 +15,7 @@ from agavus.model.neural import NeuralModel
 from agavus.model.tokenizer import train_tokenizer
 from agavus.model.training import (
   LOG_EVERY,
+  DescentOptions,
   History,
   Init,
   Progress,
@@ -134,7 +135,7 @@ def test_descent_prints_progress_every_log_step_check_and_the_end(
     return ((weight - 1.0) ** 2).sum()
 
   steps = 2 * LOG_EVERY + 50
-  history = descend([weight], mistake, _Steady(), steps=steps, check=lambda: (0.5, 0.25))
+  history = descend([weight], mistake, _Steady(), DescentOptions(steps, lambda: (0.5, 0.25)))
   lines = capsys.readouterr().out.splitlines()
   assert [line.split()[1] for line in lines] == [
     f"{n}/{steps}" for n in (LOG_EVERY, 150, 2 * LOG_EVERY, steps)
@@ -148,8 +149,20 @@ def test_descent_prints_progress_every_log_step_check_and_the_end(
   assert history == [(150, 0.5, 0.25)]
   assert float(lines[-1].split()[3]) < float(lines[0].split()[3])
   silent = replace(_Steady(), log_every=0)
-  assert descend([weight], mistake, silent, steps=3, check=None) == []
+  assert descend([weight], mistake, silent, DescentOptions(3, None)) == []
   assert capsys.readouterr().out == ""
+
+
+def test_descent_observer_receives_each_actual_optimizer_step() -> None:
+  weight = torch.zeros(1, requires_grad=True)
+  seen: list[tuple[int, int]] = []
+
+  def mistake(_: torch.Generator) -> torch.Tensor:
+    return (weight - 1.0).square().sum()
+
+  descend([weight], mistake, _Steady(), DescentOptions(3, None, seen.append))
+
+  assert seen == [(1, 3), (2, 3), (3, 3)]
 
 
 def test_progress_line_shows_rate_eta_and_checks() -> None:

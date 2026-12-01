@@ -175,8 +175,13 @@ footer {
 }
 #status { margin-bottom: .45rem; color: #ffbeb9; font-size: .86rem; }
 #status:empty { display: none; }
-form {
-  display: flex;
+.attachment { margin: 0 0 .5rem .65rem; color: var(--muted); font-size: .85rem; }
+.attachment summary { cursor: pointer; width: fit-content; }
+.attachment label { display: block; margin-block: .4rem .2rem; }
+.attachment input { max-width: 100%; }
+#composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: .65rem;
   align-items: flex-end;
   padding: .45rem .5rem .45rem 1.2rem;
@@ -186,7 +191,8 @@ form {
 }
 form:focus-within { border-color: #687c9e; }
 textarea {
-  flex: 1;
+  width: 100%;
+  min-height: 2.35rem;
   min-width: 0;
   field-sizing: content;
   max-height: min(10rem, 30dvh);

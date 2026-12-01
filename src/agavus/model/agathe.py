@@ -8,7 +8,7 @@ query heads share each key/value head (GQA), and the token table also scores the
 """
 
 import math
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 
 import torch
@@ -40,6 +40,25 @@ END_ID = SPECIAL.index(END)
 # Training streams store ids in two bytes.
 STREAM_IDS = 1 << 16
 Cache = list[tuple[Tensor, Tensor]]
+Activations = Callable[[int, Tensor], tuple[Tensor, Tensor]]
+
+
+@dataclass(frozen=True)
+class AttentionState:
+  """Optional cached keys, attention inspection, and a Q/V adapter update."""
+
+  past: tuple[Tensor, Tensor] | None = None
+  looks: list[Tensor] | None = None
+  adapter: tuple[Tensor, Tensor] | None = None
+
+
+@dataclass(frozen=True)
+class RunOptions:
+  """Optional per-run inspection and adapter callbacks."""
+
+  looks: list[Tensor] | None = None
+  activations: Activations | None = None
+  residuals: dict[int, Tensor] | None = None
 
 
 @dataclass(frozen=True)
@@ -61,11 +80,14 @@ class AgatheConfig:
   seed: int = 0
   device: str = "cpu"
   bf16: bool = False
+  inner_width: int | None = None
 
 
 def check_config(config: AgatheConfig) -> None:
   """Refuse sizes the heads cannot split evenly or RoPE cannot pair up."""
   sizes = (config.context, config.width, config.heads, config.kv_heads, config.layers)
+  if config.inner_width is not None and config.inner_width < 1:
+    raise ValueError("inner width must be positive")
   if min(sizes) < 1:
     raise ValueError("context, width, heads, kv_heads and layers must be positive")
   if config.width % config.heads:
@@ -119,8 +141,7 @@ class Layer:
     vectors: Tensor,
     config: AgatheConfig,
     positions: Tensor,
-    past: tuple[Tensor, Tensor] | None = None,
-    looks: list[Tensor] | None = None,
+    state: AttentionState = AttentionState(),
   ) -> tuple[Tensor, tuple[Tensor, Tensor]]:
     """Attention for `positions`, after the keys and values in `past`, if any.
 
@@ -131,27 +152,43 @@ class Layer:
     batch, length, width = vectors.shape
     size = width // config.heads
 
-    def per_head(weights: Tensor, count: int) -> Tensor:
-      return (vectors @ weights).view(batch, length, count, size).transpose(1, 2)
+    def per_head(weights: Tensor, count: int, update: Tensor | None = None) -> Tensor:
+      return (
+        (vectors @ weights if update is None else vectors @ weights + update)
+        .view(batch, length, count, size)
+        .transpose(1, 2)
+      )
 
     cos, sin = rotary(size, positions, config.rope_base)
-    query = rotate(per_head(self.query, config.heads), cos, sin)
+    query_update, value_update = state.adapter if state.adapter else (None, None)
+    query = rotate(per_head(self.query, config.heads, query_update), cos, sin)
     keys = rotate(per_head(self.key, config.kv_heads), cos, sin)
-    values = per_head(self.value, config.kv_heads)
-    if past is not None:
-      keys = torch.cat((past[0], keys), dim=2)[:, :, -config.context :]
-      values = torch.cat((past[1], values), dim=2)[:, :, -config.context :]
+    values = per_head(self.value, config.kv_heads, value_update)
+    mask = None
+    if state.past is not None:
+      # The earliest query in this chunk may still use up to context - 1 earlier tokens.
+      keep_from = max(0, state.past[0].size(2) - config.context + 1)
+      keys = torch.cat((state.past[0][:, :, keep_from:], keys), dim=2)
+      values = torch.cat((state.past[1][:, :, keep_from:], values), dim=2)
+      if length > 1:
+        ends = torch.arange(keys.size(2) - length, keys.size(2), device=vectors.device)
+        relative = ends[:, None] - torch.arange(keys.size(2), device=vectors.device)
+        mask = (relative >= 0) & (relative < config.context)
     group = config.heads // config.kv_heads
     shared = keys.repeat_interleave(group, dim=1)
     gathered = scaled_dot_product_attention(
-      query, shared, values.repeat_interleave(group, dim=1), is_causal=past is None
+      query,
+      shared,
+      values.repeat_interleave(group, dim=1),
+      attn_mask=mask,
+      is_causal=state.past is None,
     )
-    if looks is not None:
+    if state.looks is not None:
       scores = query @ shared.transpose(-2, -1) / math.sqrt(size)
       future = torch.ones(length, length, dtype=torch.bool, device=vectors.device).triu(1)
-      looks.append(torch.softmax(scores.masked_fill(future, float("-inf")), dim=-1))
+      state.looks.append(torch.softmax(scores.masked_fill(future, float("-inf")), dim=-1))
     merged = gathered.transpose(1, 2).reshape(batch, length, width) @ self.mix
-    return merged, (keys, values)
+    return merged, (keys[:, :, -config.context :], values[:, :, -config.context :])
 
 
 def rotary(size: int, positions: Tensor, base: float) -> tuple[Tensor, Tensor]:
@@ -199,7 +236,7 @@ class AgatheModel:
     offset: int = 0,
     cache: Cache | None = None,
     training: bool = False,
-    looks: list[Tensor] | None = None,
+    options: RunOptions = RunOptions(),
   ) -> Tensor:
     """Scores at every position of `ids`, which start at absolute position `offset`.
 
@@ -212,11 +249,15 @@ class AgatheModel:
     for index, layer in enumerate(self.layers):
       past = cache[index] if cache else None
       normed = rms_norm(vectors, width, layer.attn_gain, EPSILON)
-      gathered, kept = layer.attend(normed, self.config, positions, past, looks)
+      adapter = None if options.activations is None else options.activations(index, normed)
+      state = AttentionState(past, options.looks, adapter)
+      gathered, kept = layer.attend(normed, self.config, positions, state)
       updated.append(kept)
       vectors = vectors + dropout(gathered, rate, training)
       thought = _swiglu(layer, rms_norm(vectors, width, layer.mlp_gain, EPSILON))
       vectors = vectors + dropout(thought, rate, training)
+      if options.residuals is not None and index in options.residuals:
+        options.residuals[index] = vectors.detach()
     if cache is not None:
       cache[:] = updated
     return rms_norm(vectors, width, self.gain, EPSILON) @ self.tokens.T
@@ -232,10 +273,14 @@ class AgatheModel:
       found = self.scores(ids, training=True)
     return found.float()
 
-  def extend(self, ids: Sequence[int], offset: int, cache: Cache) -> Tensor:
+  def extend(
+    self, ids: Sequence[int], offset: int, cache: Cache, options: RunOptions = RunOptions()
+  ) -> Tensor:
     """Next-token scores after `ids`, placed at `offset` after what `cache` holds."""
     with torch.no_grad():
-      found = self.run(torch.tensor([list(ids)], device=self.config.device), offset, cache)
+      found = self.run(
+        torch.tensor([list(ids)], device=self.config.device), offset, cache, options=options
+      )
     return found[0, -1]
 
   def looks(self, text: str) -> list[Tensor]:
@@ -247,7 +292,7 @@ class AgatheModel:
     ids = framed(self.tokenizer, text)[:-1][-self.config.context :]
     found: list[Tensor] = []
     with torch.no_grad():
-      self.run(torch.tensor([ids], device=self.config.device), looks=found)
+      self.run(torch.tensor([ids], device=self.config.device), options=RunOptions(looks=found))
     return [layer[0].cpu() for layer in found]
 
   def eval_rows(self) -> int:
@@ -335,7 +380,7 @@ def start(tokenizer: Tokenizer, config: AgatheConfig) -> AgatheModel:
   if tokenizer.token_to_id(END) != END_ID:
     raise ValueError(f"{END} must have id {END_ID}")
   init = Init.seeded(config.seed, config.device)
-  width, hidden = config.width, hidden_size(config.width)
+  width, hidden = config.width, config.inner_width or hidden_size(config.width)
   shared = config.kv_heads * (width // config.heads)
   # Each residual path adds to the stream; keep their sum small at the start.
   path = SPREAD / math.sqrt(2 * config.layers)

@@ -11,13 +11,19 @@ from wsgiref.simple_server import WSGIServer, make_server
 
 import torch
 
+from agavus.answer.compose import Answer, compose
+from agavus.classify.router import QueryRouter
+from agavus.classify.router_store import ensure_router
 from agavus.config.settings import load_settings
+from agavus.corpus.storage import CorpusStorage
 from agavus.model.bundle import BUNDLE_FILE
 from agavus.model.chat_search import load_extractor
 from agavus.model.checkpoint import load_checkpoint
 from agavus.model.law_search import SEARCH_FILE
+from agavus.model.lora import load_base
 from agavus.model.report import THREADS
 from agavus.model.tokenizer import TOKENIZER_FILE
+from agavus.retrieve.encoder import Encoder, load_encoder
 from agavus.server.api import application
 
 
@@ -27,14 +33,38 @@ class LocalServer(ThreadingMixIn, WSGIServer):
   daemon_threads = True
 
 
+class ProductAnswerer:
+  """Use the product router, decision rule and cited composer for local chat."""
+
+  def __init__(self, router: QueryRouter, storage: CorpusStorage, encoder: Encoder) -> None:
+    self._router, self._storage, self._encoder = router, storage, encoder
+
+  def answer(self, question: str) -> Answer:
+    """Return the normal area-aware answer for one local chat question."""
+    probabilities = self._router.probabilities([question])[0]
+    return compose(question, probabilities, self._storage, self._encoder)
+
+
+def product_answerer(data_dir: Path) -> ProductAnswerer | None:
+  """Build the normal cited route only when its router and corpus are available."""
+  encoder, storage = load_encoder(data_dir), CorpusStorage(data_dir)
+  registry = data_dir / "store" / "agathe.db"
+  if encoder is None or not registry.is_file():
+    return None
+  router = ensure_router(registry, encoder)
+  return ProductAnswerer(router, storage, encoder)
+
+
 def serve(arguments: Sequence[str]) -> int:
   """Serve the static chat and CPU inference API on one loopback origin."""
   data_dir = load_settings().data_dir
   parser = argparse.ArgumentParser(prog="python -m agavus.server")
   parser.add_argument("--port", type=int, default=7861, help="porta local (padrão: 7861)")
-  parser.add_argument(
+  choice = parser.add_mutually_exclusive_group()
+  choice.add_argument(
     "--run", type=Path, default=data_dir / "lab/runs/long-civil", help="diretório do checkpoint"
   )
+  choice.add_argument("--pilot", type=Path, help="checkpoint pilot profile.json + weights.pt")
   parser.add_argument(
     "--tokenizer", type=Path, default=data_dir / TOKENIZER_FILE, help="tokenizer do checkpoint"
   )
@@ -42,19 +72,23 @@ def serve(arguments: Sequence[str]) -> int:
     "--search", type=Path, default=data_dir / SEARCH_FILE, help="índice de busca dos artigos"
   )
   options = parser.parse_args(arguments)
-  run: Path = options.run
+  run: Path = options.pilot or options.run
   torch.set_num_threads(THREADS)
   try:
-    model = load_checkpoint(run, data_dir / BUNDLE_FILE, options.tokenizer, data_dir)
-    # Chat-tuned runs (`python -m agavus.model sft`) answer in turn format.
-    chat = json.loads((run / "run.json").read_bytes()).get("chat") is True
+    if options.pilot:
+      model, chat = load_base(run, options.tokenizer), True
+    else:
+      model = load_checkpoint(run, data_dir / BUNDLE_FILE, options.tokenizer, data_dir)
+      # Chat-tuned runs (`python -m agavus.model sft`) answer in turn format.
+      chat = json.loads((run / "run.json").read_bytes()).get("chat") is True
   except (OSError, ValueError) as error:
     parser.exit(1, f"{error}\n")
   # A chat run only quotes passages; it needs the index and the reranker, never generates.
   db: Path = options.search
   extractor = load_extractor(data_dir, db) if chat and db.is_file() else None
+  answerer = product_answerer(data_dir) if chat else None
   try:
-    app = application(model, run.resolve().name, chat=chat, extractor=extractor)
+    app = application(model, run.resolve().name, chat=chat, extractor=extractor, answerer=answerer)
   except ValueError as error:
     parser.exit(1, f"{error}\n")
   with make_server("127.0.0.1", options.port, app, server_class=LocalServer) as server:

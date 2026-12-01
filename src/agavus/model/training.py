@@ -124,13 +124,20 @@ def print_progress(progress: Progress) -> None:
   print(progress.line(), flush=True)
 
 
+@dataclass(frozen=True)
+class DescentOptions:
+  """The finite optimizer run and its optional checks and observer."""
+
+  steps: int
+  check: Callable[[], tuple[float, float]] | None
+  observe: Callable[[tuple[int, int]], None] | None = None
+
+
 def descend(
   weights: list[Tensor],
   mistake: Callable[[torch.Generator], Tensor],
   settings: Settings,
-  *,
-  steps: int,
-  check: Callable[[], tuple[float, float]] | None,
+  options: DescentOptions,
 ) -> History:
   """Nudge `weights` `steps` times with AdamW; every `check_every` steps, record `check()`.
 
@@ -148,19 +155,23 @@ def descend(
   optimizer = torch.optim.AdamW(groups, lr=settings.rate)
   history: History = []
   began = perf_counter()
-  for number in range(1, steps + 1):
+  for number in range(1, options.steps + 1):
     loss = mistake(generator)
     slopes = torch.autograd.grad(loss, weights)
     for weight, slope in zip(weights, slopes, strict=True):
       weight.grad = slope
     optimizer.step()
+    if options.observe is not None:
+      options.observe((number, options.steps))
     checked = None
-    if check is not None and number % settings.check_every == 0:
-      checked = check()
+    if options.check is not None and number % settings.check_every == 0:
+      checked = options.check()
       history.append((number, *checked))
     every = settings.log_every
-    if every and (checked or number % every == 0 or number == steps):
-      print_progress(Progress(number, steps, float(loss.detach()), perf_counter() - began, checked))
+    if every and (checked or number % every == 0 or number == options.steps):
+      print_progress(
+        Progress(number, options.steps, float(loss.detach()), perf_counter() - began, checked)
+      )
   return history
 
 
@@ -182,7 +193,7 @@ def fit(
     return model.loss(checked), model.loss(watch.holdout)
 
   return descend(
-    model.parameters(), mistake, settings, steps=steps, check=check if watch.holdout else None
+    model.parameters(), mistake, settings, DescentOptions(steps, check if watch.holdout else None)
   )
 
 

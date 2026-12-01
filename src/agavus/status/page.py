@@ -2,6 +2,8 @@
 
 # Panel ids in page order; api_test checks them against the sections and the payload.
 PANELS = (
+  "fluency_training",
+  "depth_pilot",
   "gpu",
   "box",
   "memorization",
@@ -79,7 +81,16 @@ ul, ol { margin: 0; padding-left: 20px; }
   <p id="updated">loading</p>
 </header>
 <p id="fetch-error" class="banner" role="alert" hidden></p>
+<p id="live-error" class="banner" role="alert" hidden></p>
 <main>
+<section id="panel-fluency_training" class="wide">
+  <h2>Live training <span class="muted">research only</span></h2>
+  <div class="body"><p class="muted">Loading.</p></div>
+</section>
+<section id="panel-depth_pilot" class="wide">
+  <h2>Agathe training runs</h2>
+  <div class="body"><p class="muted">Loading.</p></div>
+</section>
 <section id="panel-gpu" class="wide">
   <h2>GPU Brasil</h2>
   <div class="body"><p class="muted">Waiting for the slow refresh (up to a minute).</p></div>
@@ -116,6 +127,9 @@ ul, ol { margin: 0; padding-left: 20px; }
 <script>
 "use strict";
 const seen = { fast: 0, slow: 0 };
+let liveLoading = false;
+let liveSeen = false;
+const lastStore = { data: null, updated: null };
 const PARTIAL = ["candidates", "memorization"];
 function el(tag, text, cls) {
   const node = document.createElement(tag);
@@ -158,7 +172,130 @@ function badge(text, big) {
   return el("span", value, ["badge", kind, big ? "big" : ""].join(" ").trim());
 }
 const two = (n) => (typeof n === "number" ? n.toFixed(2) : null);
+const rate = (n) => (typeof n === "number" ? n.toFixed(2) + " tok/s" : null);
+const percent = (done, total) => (typeof done === "number" && typeof total === "number" && total > 0
+  ? (100 * done / total).toFixed(1) + "%" : null);
+const eta = (done, total, perSecond) => (typeof done === "number" && typeof total === "number"
+  && typeof perSecond === "number" && perSecond > 0 && total >= done
+  ? Math.ceil((total - done) / perSecond) + " s" : null);
+const stepEta = (done, total, seconds) => (typeof done === "number" && typeof total === "number"
+  && typeof seconds === "number" && seconds > 0 && total >= done
+  ? Math.ceil((total - done) * seconds) + " s" : null);
+const gib = (n) => (typeof n === "number" ? (n / 1024 ** 3).toFixed(2) + " GiB" : null);
+const stageTokens = (r) => (typeof r.processed_tokens === "number"
+  ? r.processed_tokens - (typeof r.previous_tokens === "number" ? r.previous_tokens : 0) : null);
+function freshness(stamp) {
+  const then = Date.parse(stamp || "");
+  return Number.isNaN(then) ? null : `${Math.max(0, Math.round((Date.now() - then) / 1000))}s ago`;
+}
 const RENDER = {
+  fluency_training(box, d) {
+    note(box, "Next model target after Portuguese fluency training: Agathe 100M parameters.",
+      "muted");
+    const dialogue = d.dialogue_progress;
+    if (dialogue) {
+      if (dialogue.state === "empty") note(box, dialogue.error, "note");
+      else if (dialogue.state !== "ready") {
+        note(box, dialogue.error || "Invalid dialogue snapshot", "banner");
+      }
+      else {
+        const activeDialogue = ["initializing", "training", "evaluating"].includes(dialogue.stage);
+        const staleDialogue = activeDialogue
+          && Date.now() - Date.parse(dialogue.updated_at) > 30000;
+        const stateDialogue = staleDialogue
+          ? [`${dialogue.stage} · last update ${freshness(dialogue.updated_at) || "unknown"}`,
+            "alert"]
+          : dialogue.stage;
+        box.append(el("h3", "Reviewed dialogues · 1 GB target"));
+        box.append(table(["Stage", "Bytes", "Progress", "Accepted", "Reviewed", "Duplicates",
+          "Updated", "Freshness"], [[stateDialogue, `${dialogue.bytes}/${dialogue.target_bytes}`,
+          percent(dialogue.bytes, dialogue.target_bytes), dialogue.accepted, dialogue.reviewed,
+          dialogue.duplicates, dialogue.updated_at, freshness(dialogue.updated_at)]]));
+        if (dialogue.reviewers) {
+          box.append(el("h3", `Latest reviewer batch · ${dialogue.review_batch} (not cumulative)`));
+          box.append(table(["Reviewer", "Reviewed", "Mean fluency", "Mean adequacy", "Supported"],
+            dialogue.reviewers.map((row) => [row.model, row.reviewed, two(row.mean_fluency),
+              two(row.mean_adequacy), row.supported])));
+        }
+      }
+    }
+    if (d.state === "empty") return note(box, d.error, "note");
+    if (d.state !== "ready") return note(box, d.error || "Invalid training snapshot", "banner");
+    const age = freshness(d.updated_at);
+    const active = ["initializing", "training", "evaluating"].includes(d.stage);
+    const stale = active && Date.now() - Date.parse(d.updated_at) > 30000;
+    const state = d.stage === "failed" ? ["FAILED", "alert"]
+      : stale ? [`${d.stage} · last update ${age || "unknown"}`, "alert"] : [d.stage, "ok"];
+    box.append(table(["Run", "State", "Step", "Progress", "ETA", "Step time", "Validation loss",
+      "Updated", "Freshness"], [[d.run, state, `${d.step}/${d.total_steps}`,
+      percent(d.step, d.total_steps),
+      d.stage === "training" && !stale ? stepEta(d.step, d.total_steps, d.seconds_per_step) : null,
+      d.seconds_per_step === null ? null : `${two(d.seconds_per_step)} s`, two(d.validation_loss),
+      d.updated_at, age]]));
+    if (d.capability_summary) note(box, d.capability_summary, "note");
+    box.append(table(["Fluency", "Adequacy", "Judge", "Reviewed run", "Cited answers"], [[
+      two(d.fluency_score), two(d.adequacy_score), d.judge, d.reviewed_run,
+      typeof d.legal_solved === "number" && typeof d.legal_total === "number"
+        ? `${d.legal_solved}/${d.legal_total}${d.legal_run ? ` · ${d.legal_run}` : ""}` : null,
+    ]]));
+  },
+  depth_pilot(box, d) {
+    const activity = d.activity;
+    if (activity) box.append(table(["Current stage", "Detail", "Last updated", "Freshness"],
+      [[activity.stage, activity.detail, activity.updated_at, freshness(activity.updated_at)]]));
+    const headings = ["Candidate", "Shape", "Parameters", "Stage", "Stage / cumulative tokens",
+      "Progress", "ETA",
+      "Tokens/s", "Peak memory", "Validation loss", "Checkpoint", "Updated", "Freshness"];
+    box.append(table(headings, d.records.map((r) => {
+      if (r.error) return [r.candidate, [r.error, "muted"], null, null, null, null, null, null,
+        null, null, null, null, null];
+      return [r.candidate, `${r.layers} layers · residual width ${r.width} · `
+        + `FFN width ${r.hidden} · `
+        + `${r.heads}/${r.kv_heads} heads`, r.parameters, r.stage,
+        `${stageTokens(r)} / ${r.processed_tokens}`,
+        percent(r.processed_tokens, r.target_tokens), eta(r.processed_tokens, r.target_tokens,
+          r.tokens_per_second), rate(r.tokens_per_second), gib(r.peak_memory_bytes),
+        r.validation_loss, r.checkpoint,
+        r.updated_at ? new Date(r.updated_at).toLocaleString() : null, freshness(r.updated_at)];
+    })));
+    const current = d.records.find((r) => !r.error);
+    if (current) {
+      const seconds = current.training_seconds || "—";
+      const steps = current.optimizer_steps || "—";
+      const time = `${seconds} s over ${steps} steps.`;
+      const live = `Live milestone ${current.candidate}: ${current.processed_tokens}/`
+        + `${current.target_tokens || "—"} cumulative tokens; `
+        + `stage ${stageTokens(current)} tokens; ${time}`;
+      note(box, live, "muted");
+    }
+    if (d.summary && !d.summary.error) {
+      const s = d.summary;
+      const stepOne = `${s.stage_one_seconds || "—"} s total, `
+        + `${s.stage_one_step_seconds || "—"} s/step`;
+      const result = `Historical stage-1 ${stepOne}. `
+        + `Measured 1B: ${s.selected_1b || "—"}; ${s.train_tokens || "—"} tokens; `
+        + `${s.one_pass_hours || "—"} h/pass; bf16 ${rate(s.bf16_tokens_per_second)}; `
+        + `batch-2 ${rate(s.batch_two_tokens_per_second)}; LoRA ${s.lora_dev_cases ?? "—"} cases; `
+        + `promotion ${s.promotion || "—"}.`;
+      note(box, result);
+      if (s.small_sweep) box.append(table(["Small-model batch", "Tokens/s", "Peak memory", "Loss"],
+        s.small_sweep.map((row) => [row.batch, rate(row.tokens_per_second),
+          gib(row.peak_memory_bytes), row.loss])));
+      if (s.lora) note(box, "12-case dev comparison: 100M/base/adapter task " + s.lora.task
+        + `; citation ${s.lora.citation_rate}; unsupported ${s.lora.unsupported}; `
+        + `${s.lora.promotion}.`, "muted");
+      if (s.fluency) note(box, `Portuguese conversation training · ${s.fluency.rows} dialogues · `
+        + `${s.fluency.dev_rows} held out · answer-token loss ${two(s.fluency.before)} → `
+        + `${two(s.fluency.after)}.`);
+      if (s.context_test) note(box, `Experimental native input · ${s.context_test.tokens} tokens · `
+        + `end-of-input recall ${s.context_test.correct}/${s.context_test.trials}.`);
+      if (s.gpu) {
+        const quote = `RTX 5090 quote: R$${s.gpu.price_brl_hour}/hour; checked `
+          + `${s.gpu.checked_at}.`;
+        note(box, quote, "muted");
+      }
+    }
+  },
   gpu(box, d) {
     if (!d.available) return note(box, "Unavailable: " + d.reason);
     if (!d.instances.length) return note(box, "No instances.");
@@ -209,6 +346,16 @@ const RENDER = {
     box.append(list("ul", d.items));
   },
   store(box, d) {
+    if (d.busy) {
+      note(box, "Store is busy; " + (lastStore.data
+        ? "showing the last successful values from " + lastStore.updated.toLocaleTimeString() + "."
+        : "waiting for its first successful read."), "banner");
+      if (!lastStore.data) return;
+      d = lastStore.data;
+    } else {
+      lastStore.data = d;
+      lastStore.updated = new Date();
+    }
     box.append(table(["Table", "Rows"], Object.entries(d.counts)
       .map(([name, rows]) => [name, rows === null ? ["absent", "alert"] : rows])));
     note(box, `Newest decision ${d.newest_decision || "—"} · newest transcript `
@@ -242,7 +389,9 @@ async function load(fast) {
     const res = await fetch(fast ? "/api/status?fast=1" : "/api/status", { cache: "no-store" });
     if (!res.ok) throw new Error("HTTP " + res.status);
     const status = await res.json();
-    Object.entries(status[part] || {}).forEach(([name, data]) => fill(name, data));
+    Object.entries(status[part] || {}).forEach(([name, data]) => {
+      if (name !== "fluency_training" || !liveSeen) fill(name, data);
+    });
     seen[part] = Date.now();
     banner.hidden = true;
   } catch (err) {
@@ -255,10 +404,33 @@ function tick() {
   document.getElementById("updated").textContent =
     `last updated ${age(seen.fast)} · GPU and box log ${age(seen.slow)}`;
 }
+async function loadLive() {
+  if (liveLoading) return;
+  liveLoading = true;
+  const notice = document.getElementById("live-error");
+  try {
+    const res = await fetch("/api/live", { cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const live = await res.json();
+    fill("depth_pilot", { ...live.depth_pilot, activity: live.activity });
+    fill("fluency_training", {
+      ...live.fluency_training, dialogue_progress: live.dialogue_progress,
+    });
+    liveSeen = true;
+    notice.hidden = true;
+  } catch (err) {
+    notice.textContent = "Live update failed; showing the last successful rows: " + err.message;
+    notice.hidden = false;
+  } finally {
+    liveLoading = false;
+  }
+}
 load(true);
 load(false);
+loadLive();
 setInterval(() => load(true), 10000);
 setInterval(() => load(false), 60000);
+setInterval(loadLive, 1000);
 setInterval(tick, 1000);
 tick();
 </script>

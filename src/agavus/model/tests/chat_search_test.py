@@ -6,7 +6,7 @@ from agavus.corpus.httpfixtures import sample_text
 from agavus.corpus.statutes import STATUTES
 from agavus.corpus.storage import CorpusStorage
 from agavus.model.chat_search import ChatSearch, statute_names
-from agavus.model.law_search import Hit, search
+from agavus.model.law_search import SEARCH_FILE, Hit, search
 from agavus.model.planalto import PLANALTO_DIR, SITE
 from agavus.model.tests.law_search_test import synthetic_index
 
@@ -23,6 +23,9 @@ def _chat_search(tmp_path: Path, *, corpus: bool) -> ChatSearch:
   storage = CorpusStorage(tmp_path) if corpus else None
   if storage is not None:
     storage.save_text(sample_text("lmp22", PROTECTIVE, f"{LMP.name}, art. 22"))
+    storage.save_text(
+      sample_text("lmp1", "Art. 1º Esta Lei cria mecanismos.", f"{LMP.name}, art. 1")
+    )
   return ChatSearch(tmp_path, db, storage, None)
 
 
@@ -38,10 +41,19 @@ def test_domain_statutes_come_first_cited_by_their_planalto_url(tmp_path: Path) 
   question = "Quem fica com a guarda e quais medidas protetivas o juiz aplica?"
   hits = chat.hits(question)
   assert hits[0] == Hit(f"{LMP.url}, art. 22", LMP_NAME, "22", PROTECTIVE)
-  assert hits[1:] == search(tmp_path / "lab/text/planalto/search.db", question, 3)
+  assert hits[1:] == search(tmp_path / SEARCH_FILE, question, 3)
 
 
 def test_without_a_corpus_only_planalto_is_searched(tmp_path: Path) -> None:
   chat = _chat_search(tmp_path, corpus=False)
   question = "Quem fica com a guarda dos filhos?"
-  assert chat.hits(question) == search(tmp_path / "lab/text/planalto/search.db", question, 3)
+  assert chat.hits(question) == search(tmp_path / SEARCH_FILE, question, 3)
+
+
+def test_named_law_overview_requests_exact_article_one_not_article_seventeen(
+  tmp_path: Path,
+) -> None:
+  chat = _chat_search(tmp_path, corpus=True)
+  hits = chat.hits("o que é a Lei Maria da Penha?")
+  assert hits[0].number == "1º"
+  assert hits[0].text == "Art. 1º Esta Lei cria mecanismos."

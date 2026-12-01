@@ -13,7 +13,7 @@ from agavus.corpus.db import DB_NAME
 from agavus.corpus.statutes import STATUTES
 from agavus.corpus.storage import CorpusStorage
 from agavus.model.law_search import Hit, search, unique_hits
-from agavus.model.passages import Extractor
+from agavus.model.passages import LMP, MEASURE, Extractor, definition_subject, overview_law
 from agavus.model.planalto import PLANALTO_DIR, SITE
 from agavus.model.reranker import load_reranker
 from agavus.model.sft_rules import article_number, law_card
@@ -64,8 +64,41 @@ class ChatSearch:
       found.append(Hit(f"{url}, art. {number}", name, article_number(hit.origin_ref, text), text))
     return found
 
+  def _definitions(self, question: str) -> list[Hit]:
+    """Fetch the cited overview directly from the local statute collection."""
+    if self._storage is None:
+      return []
+    articles: tuple[str, ...]
+    if MEASURE.fullmatch(definition_subject(question)):
+      source, articles = LMP, ("19", "22")
+    else:
+      law = overview_law(question)
+      if law is None:
+        return []
+      source = next((name for name in self._names if name.startswith(f"Lei {law}/")), "")
+      articles = ("1",)
+    if source not in self._names:
+      return []
+    url, name = self._names[source]
+    found = []
+    for number in articles:
+      document = self._storage.load_text_by_origin_ref(f"{source}, art. {number}")
+      if document:
+        found.append(
+          Hit(
+            f"{url}, art. {number}",
+            name,
+            article_number(document.origin_ref, document.text),
+            document.text,
+          )
+        )
+    return found
+
   def hits(self, question: str) -> list[Hit]:
     """Domain articles first, then Planalto ones, each cited once."""
+    direct = self._definitions(question)
+    if direct:
+      return direct
     return unique_hits([*self._domain(question), *search(self._db, question, PLANALTO_HITS)])
 
 

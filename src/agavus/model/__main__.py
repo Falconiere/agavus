@@ -65,6 +65,7 @@ from agavus.model.sft import (
   SFT_DIR,
   Conversation,
   TuneConfig,
+  TuneRun,
   load_conversations,
   masked_loss,
   save_conversations,
@@ -426,7 +427,7 @@ def run_sft(arguments: list[str]) -> int:
   updates = len(range(0, len(train_set), settings.batch)) if options.one_pass else options.steps
   print(f"sft: {len(train_set)} train, {len(held_out)} held-out, {updates} steps", flush=True)
   model, history = tune(
-    model, train_set, settings, steps=None if options.one_pass else updates, held_out=held_out
+    model, train_set, settings, TuneRun(None if options.one_pass else updates, held_out)
   )
   loss = masked_loss(model, model.tokenizer, held_out)
   print(f"masked loss held-out: {loss:.4f} nats per answer token")

@@ -6,7 +6,7 @@ end token, so the model learns to answer, not to write questions.
 """
 
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from itertools import batched
 from pathlib import Path
@@ -19,7 +19,7 @@ from torch.nn.functional import cross_entropy
 from agavus.model.agathe import END_ID, EVAL_BATCH, AgatheModel
 from agavus.model.federal import save_bytes
 from agavus.model.tokenizer import ASSISTANT, END, USER, encode
-from agavus.model.training import IGNORED, History, descend, mean_surprise
+from agavus.model.training import IGNORED, DescentOptions, History, descend, mean_surprise
 
 ROLES = {"user": USER, "assistant": ASSISTANT}
 # The training loss is checked on at most this many conversations, and so is held-out.
@@ -56,6 +56,15 @@ class TuneConfig:
   check_every: int = 100
   log_every: int = 0
   seed: int = 0
+
+
+@dataclass(frozen=True)
+class TuneRun:
+  """One SFT pass, its held-out set and optional live-step observer."""
+
+  steps: int | None
+  held_out: Sequence[Conversation]
+  observe: Callable[[tuple[int, int]], None] | None = None
 
 
 def render_turns(turns: Sequence[tuple[str, str]]) -> str:
@@ -143,9 +152,7 @@ def tune(
   model: AgatheModel,
   conversations: Sequence[Conversation],
   settings: TuneConfig,
-  *,
-  steps: int | None,
-  held_out: Sequence[Conversation],
+  run: TuneRun,
 ) -> tuple[AgatheModel, History]:
   """Fine-tune `model` in place on answers; history is (step, train, held-out) masked loss.
 
@@ -159,13 +166,13 @@ def tune(
   tokenizer, device, context = model.tokenizer, model.config.device, model.config.context
   # Dropout draws from the global generator.
   torch.manual_seed(settings.seed)
-  one_pass = steps is None
+  one_pass = run.steps is None
   permutation: list[int] = []
   if one_pass:
     shuffle = torch.Generator().manual_seed(settings.seed)
     permutation = torch.randperm(len(conversations), generator=shuffle).tolist()
   batches = batched(permutation, settings.batch)
-  updates = len(range(0, len(conversations), settings.batch)) if steps is None else steps
+  updates = len(range(0, len(conversations), settings.batch)) if run.steps is None else run.steps
 
   def mistake(generator: torch.Generator) -> Tensor:
     picks = (
@@ -182,7 +189,7 @@ def tune(
     # A batch without answer tokens contributes nothing instead of dividing by zero.
     return total / max(1, int((targets != IGNORED).sum()))
 
-  fixed, watched = _sample(conversations), _sample(held_out)
+  fixed, watched = _sample(conversations), _sample(run.held_out)
   best: list[Tensor] = []
   lowest = float("inf")
 
@@ -195,7 +202,10 @@ def tune(
     return found
 
   history = descend(
-    model.parameters(), mistake, settings, steps=updates, check=check if held_out else None
+    model.parameters(),
+    mistake,
+    settings,
+    DescentOptions(updates, check if run.held_out else None, run.observe),
   )
   if not best:
     return model, history
@@ -208,8 +218,8 @@ def tune(
   return model, history
 
 
-def save_conversations(path: Path, conversations: Sequence[Conversation]) -> None:
-  """One JSON object per line with every field, written whole or not at all."""
+def conversation_bytes(conversations: Sequence[Conversation]) -> bytes:
+  """Encode all SFT fields as UTF-8 JSON lines in training order."""
   lines = [
     json.dumps(
       {
@@ -223,7 +233,12 @@ def save_conversations(path: Path, conversations: Sequence[Conversation]) -> Non
     + "\n"
     for conversation in conversations
   ]
-  save_bytes(path, "".join(lines).encode())
+  return "".join(lines).encode()
+
+
+def save_conversations(path: Path, conversations: Sequence[Conversation]) -> None:
+  """One JSON object per line with every field, written whole or not at all."""
+  save_bytes(path, conversation_bytes(conversations))
 
 
 def _text(row: dict[str, object], key: str) -> str:

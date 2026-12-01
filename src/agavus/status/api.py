@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from agavus.config.settings import Settings
 from agavus.status import collect
+from agavus.status.depth_pilot import activity, dialogue_progress, pilot, training
 from agavus.status.page import PAGE
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -58,6 +59,9 @@ def _fluency_panels(fluency: Path | None) -> dict[str, object]:
 def payload(sources: Sources, *, fast_only: bool) -> dict[str, object]:
   """The status document; `fast_only` skips the slow GPU and box collectors (slow=None)."""
   fast = {
+    "depth_pilot": pilot(sources.data_dir) | {"activity": activity(sources.data_dir)},
+    "fluency_training": training(sources.data_dir)
+    | {"dialogue_progress": dialogue_progress(sources.data_dir)},
     "repository": asdict(collect.repository(sources.root)),
     "store": asdict(collect.store(sources.data_dir)),
     **_fluency_panels(sources.fluency_dir),
@@ -69,6 +73,17 @@ def payload(sources: Sources, *, fast_only: bool) -> dict[str, object]:
     slow = {"gpu": asdict(listing), "box": asdict(collect.box(listing))}
   stamp = datetime.now(UTC).isoformat(timespec="seconds")
   return {"generated_at": stamp, "fast": fast, "slow": slow}
+
+
+def live_payload(sources: Sources) -> dict[str, object]:
+  """Live file-only status; it deliberately bypasses the ordinary dashboard collectors."""
+  return {
+    "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
+    "depth_pilot": pilot(sources.data_dir),
+    "activity": activity(sources.data_dir),
+    "fluency_training": training(sources.data_dir),
+    "dialogue_progress": dialogue_progress(sources.data_dir),
+  }
 
 
 def _json(document: dict[str, object]) -> bytes:
@@ -83,6 +98,8 @@ def respond(target: str, sources: Sources) -> tuple[HTTPStatus, str, bytes]:
   if parts.path == "/api/status":
     fast_only = parse_qs(parts.query).get("fast") == ["1"]
     return HTTPStatus.OK, JSON_TYPE, _json(payload(sources, fast_only=fast_only))
+  if parts.path == "/api/live":
+    return HTTPStatus.OK, JSON_TYPE, _json(live_payload(sources))
   return HTTPStatus.NOT_FOUND, JSON_TYPE, _json({"error": "not found"})
 
 

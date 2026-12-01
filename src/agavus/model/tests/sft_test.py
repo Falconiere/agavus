@@ -15,6 +15,7 @@ from agavus.model.federal import PUBLIC_DOMAIN
 from agavus.model.sft import (
   Conversation,
   TuneConfig,
+  TuneRun,
   encode_conversation,
   load_conversations,
   masked_loss,
@@ -101,7 +102,7 @@ def test_tune_lowers_the_masked_loss_in_place() -> None:
   model = start(TOKENIZER, CONFIG)
   before = masked_loss(model, TOKENIZER, [CONVERSATION])
   settings = TuneConfig(rate=1e-2, batch=2, check_every=10)
-  tuned, history = tune(model, [CONVERSATION], settings, steps=30, held_out=[CONVERSATION])
+  tuned, history = tune(model, [CONVERSATION], settings, TuneRun(30, [CONVERSATION]))
   assert tuned is model
   assert [step for step, _, _ in history] == [10, 20, 30]
   assert history[-1][2] < history[0][2] < before
@@ -123,7 +124,7 @@ def test_tune_ends_with_the_weights_of_the_lowest_held_out_check(
 
   monkeypatch.setattr(sft, "masked_loss", scripted)
   settings = TuneConfig(rate=1e-2, batch=2, check_every=10)
-  _, history = tune(model, [CONVERSATION], settings, steps=30, held_out=[CONVERSATION])
+  _, history = tune(model, [CONVERSATION], settings, TuneRun(30, [CONVERSATION]))
   assert [held for _, _, held in history] == [3.0, 1.0, 2.0]
   assert torch.equal(model.parameters()[0].detach(), kept[0])
 
@@ -164,7 +165,7 @@ def test_shuffled_pass_uses_all_rows_once_including_partial_batch(
     return rows(tokenizer, conversations, context, keep_answer=keep_answer)
 
   monkeypatch.setattr(sft, "rows", capture)
-  tune(start(TOKENIZER, CONFIG), dataset, TuneConfig(batch=2), steps=None, held_out=[])
+  tune(start(TOKENIZER, CONFIG), dataset, TuneConfig(batch=2), TuneRun(None, []))
   assert batch_sizes == [2, 2, 1]
   assert (
     observed == torch.randperm(len(dataset), generator=torch.Generator().manual_seed(0)).tolist()

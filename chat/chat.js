@@ -1,6 +1,8 @@
 const $ = (selector) => document.querySelector(selector);
 const storageKey = "agathe-chat-v1";
 const input = $("#message");
+const composer = $("#composer") || input.form;
+const documentFile = $("#document-file");
 const transcript = $("#transcript");
 const empty = transcript.firstElementChild;
 const sidebar = $("#history");
@@ -34,7 +36,7 @@ function controls() {
   $("#new-chat").disabled = busy;
   $("#delete-chat").disabled = busy || !active();
   $("button[type=submit]").disabled = busy || !model || !input.value.trim();
-  input.readOnly = busy;
+  composer.setAttribute("aria-busy", String(busy));
   for (const button of document.querySelectorAll("nav button")) button.disabled = busy;
 }
 
@@ -43,14 +45,20 @@ function showSources(article, sources) {
   const title = document.createElement("p");
   title.textContent = "Fontes consultadas";
   const list = document.createElement("ul");
-  list.append(...sources.map(({ name, number, origin_ref: ref }) => {
-    const link = document.createElement("a");
-    link.href = ref.split(", art. ")[0];
-    link.target = "_blank";
-    link.rel = "noreferrer";
-    link.textContent = name + (number ? ", art. " + number : ", ementa");
+  list.append(...sources.map(({ name, number, origin_ref: ref, label, url }) => {
     const item = document.createElement("li");
-    item.append(link);
+    if (ref.startsWith("document:")) {
+      item.textContent = name + ", parágrafo " + number;
+    } else if (/^https?:\/\//i.test(url || ref)) {
+      const link = document.createElement("a");
+      link.href = url || ref.split(", art. ")[0];
+      link.target = "_blank";
+      link.rel = "noreferrer";
+      link.textContent = label || name + (number ? ", art. " + number : ", ementa");
+      item.append(link);
+    } else {
+      item.textContent = label || ref;
+    }
     return item;
   }));
   const box = document.createElement("aside");
@@ -87,6 +95,10 @@ function render() {
     showMessage(message.role, message.text || "Fim do texto.", message.sources);
   }
   const metrics = chat?.metrics;
+  if ($("#source-mode")) $("#source-mode").textContent = metrics?.document
+    ? "Documento local efêmero"
+    : metrics?.help ? "Ajuda da interface"
+    : (model?.chat ? "Base legal oficial" : "Contexto nativo do modelo");
   $("#elapsed").textContent = metrics ? format.format(metrics.seconds) + " s" : "—";
   $("#count").textContent = metrics ? format.format(metrics.characters) : "—";
   $("#rate").textContent = metrics?.seconds
@@ -106,8 +118,8 @@ function select(id) {
   input.focus();
 }
 
-async function generate(request, append) {
-  const response = await fetch("/api/continue", {
+async function generate(request, append, endpoint = "/api/continue") {
+  const response = await fetch(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(request),
@@ -134,18 +146,21 @@ async function generate(request, append) {
   }
 }
 
-$("form").onsubmit = async (event) => {
+composer.onsubmit = async (event) => {
   event.preventDefault();
   const text = input.value;
   if (!text.trim() || !model || busy) return;
   busy = true;
+  const file = documentFile?.files[0];
   const previous = active();
   const chat = previous || {
-    id: crypto.randomUUID(), title: text.trim().slice(0, 42), messages: [],
+    id: crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-"),
+    title: text.trim().slice(0, 42), messages: [],
   };
   if (!previous) history.threads.unshift(chat);
   history.activeId = chat.id;
-  chat.messages.push({ role: "user", text });
+  const display = file ? `[Documento local: ${file.name}]\n${text}` : text;
+  chat.messages.push({ role: "user", text: display });
   input.value = "";
   $("#status").textContent = "";
   save();
@@ -153,17 +168,17 @@ $("form").onsubmit = async (event) => {
   const body = showMessage("assistant", "Continuando…");
   let answer = "";
   try {
+    const document = file ? await file.text() : "";
     const full = chat.messages.map((message) => message.text).join("\n");
-    // The server keeps the last `context` tokens; a token rarely spans more than 8 characters.
     const prefix = Array.from(full).slice(-model.context * 8).join("");
-    // A chat-tuned model gets the turns and answers in turn format.
     const turns = chat.messages.map(({ role, text }) => ({ role, text }));
-    const request = model.chat ? { messages: turns } : { prefix };
+    const request = file ? { document, question: text } : (model.chat ? { messages: turns } : { prefix });
+    const endpoint = file ? "/api/document" : "/api/continue";
     const { metrics, sources } = await generate(request, (piece) => {
       answer += piece;
       body.textContent = answer.trimStart();
       transcript.scrollTop = transcript.scrollHeight;
-    });
+    }, endpoint);
     chat.metrics = metrics;
     chat.messages.push({ role: "assistant", text: answer, sources });
   } catch {
@@ -172,7 +187,7 @@ $("form").onsubmit = async (event) => {
       history.threads = history.threads.filter((item) => item !== chat);
       history.activeId = "";
     }
-    input.value = text;
+    if (!input.value) input.value = text;
     $("#status").textContent = "A geração foi interrompida. Envie novamente para tentar.";
   } finally {
     busy = false;
@@ -188,10 +203,15 @@ $("#delete-chat").onclick = () => {
   select(history.threads[0]?.id || "");
 };
 input.oninput = controls;
+if (documentFile) documentFile.onchange = () => {
+  $("#mode-note").textContent = documentFile.files[0]
+    ? "Busca local efêmera: o arquivo não é contexto nativo nem autoridade jurídica."
+    : "Modelo experimental de continuação de texto.";
+};
 input.onkeydown = (event) => {
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
     event.preventDefault();
-    $("form").requestSubmit();
+    composer.requestSubmit();
   }
 };
 
@@ -211,7 +231,8 @@ try {
   model = await response.json();
   $("#checkpoint").textContent = model.name;
   $("#parameters").textContent = format.format(model.parameters);
-  controls();
+  $("#mode-note").textContent = model.chat ? "Consulta com fontes oficiais." : "Continuação de texto.";
+  render();
 } catch {
   $("#status").textContent =
     "Não foi possível carregar o modelo. Recarregue a página para tentar.";

@@ -12,7 +12,9 @@ from agavus.model.passages import (
   Passage,
   asked,
   best_passage,
+  overview,
   passages,
+  protective_definition,
   quoted,
 )
 from agavus.model.sft_context import NOT_FOUND
@@ -116,3 +118,23 @@ def test_a_named_article_is_quoted_whole_even_with_a_low_score() -> None:
   answer, _, choice = extractor.answer("art. 2 da Lei 99.999?")
   assert choice is not None and choice.lookup and choice.score < MIN_SCORE
   assert answer == f"{GUARD.text}\n\nFonte: {NAME}, art. 2º."
+
+
+def test_named_law_overview_rejects_article_seventeen_as_article_one() -> None:
+  first = Hit("l11340, art. 1", "Lei nº 11.340, de 2006", "1º", "Art. 1º Esta Lei cria.")
+  seventeen = Hit("l11340, art. 17", "Lei nº 11.340, de 2006", "17", "Art. 17.")
+  assert overview("o que é a Lei Maria da Penha?", [seventeen, first]) == first
+  assert overview("o que é a Lei Maria da Penha?", [seventeen]) is None
+
+
+def test_protective_definition_uses_only_the_statutory_risk_purpose() -> None:
+  article = Hit(
+    "l11340, art. 19",
+    "Lei nº 11.340, de 2006",
+    "19",
+    "Art. 19. Caput. § 4º A medida protege a integridade física, psicológica, sexual, "
+    "patrimonial ou moral. § 10. Irrelevante.",
+  )
+  found = protective_definition("o que é uma medida protetiva?", [article])
+  assert found is not None and found.text.startswith("§ 4º")
+  assert "§ 10" not in found.text

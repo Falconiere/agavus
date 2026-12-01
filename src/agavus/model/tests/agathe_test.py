@@ -13,6 +13,7 @@ from agavus.model.agathe import (
   EVAL_SCORES,
   AgatheConfig,
   AgatheModel,
+  Cache,
   check_config,
   framed,
   hidden_size,
@@ -228,3 +229,20 @@ def test_eval_rows_keep_scores_within_the_memory_budget() -> None:
   assert wide.eval_rows() < EVAL_BATCH
   assert wide.eval_rows() * wide.config.context * TOKENIZER.get_vocab_size() <= EVAL_SCORES
   assert wide.eval_rows() >= 1
+
+
+@pytest.mark.parametrize("prefix_size", [2, CONFIG.context])
+def test_chunked_cache_matches_each_serial_position(prefix_size: int) -> None:
+  model = start(TOKENIZER, CONFIG)
+  ids = torch.arange(prefix_size + 5).unsqueeze(0)
+  serial: Cache = []
+  chunked: Cache = []
+  with torch.no_grad():
+    model.run(ids[:, :prefix_size], cache=chunked)
+    serial.extend(chunked)
+    actual = model.run(ids[:, prefix_size:], prefix_size, chunked)
+    expected = torch.cat(
+      [model.run(ids[:, i : i + 1], i, serial) for i in range(prefix_size, ids.size(1))], dim=1
+    )
+  torch.testing.assert_close(actual, expected)
+  assert all(k.shape == v.shape and k.size(2) <= CONFIG.context for k, v in chunked)

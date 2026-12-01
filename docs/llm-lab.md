@@ -140,6 +140,8 @@ decision rule are untouched.
 
 ### Local Agathe chat
 
+[Local depth, training and retrieval measurements](depth-pilot.md)
+
 ```sh
 uv run --extra lab python -m agavus.server
 # To select a different checkpoint
@@ -192,6 +194,7 @@ Extra training text is kept under the gitignored data directory.
 
 | Source | License | Size used |
 | --- | --- | --- |
+| [AYA book on Maria da Penha](https://ayaeditora.com.br/livro/42194/), [Unigranrio article on legal protection](https://publicacoes.unigranrio.edu.br/rdugr/article/view/9845), [REMI article on family law](https://revistas.unipacto.com.br/index.php/multidisciplinar/pt_BR/article/view/900) | Each publisher identifies CC BY 4.0. Author credits, license, PDF fingerprint, publication date and page coordinates accompany the local research text. | Selected authorial Portuguese passages. The private import records measured counts and assigns the whole Unigranrio publication to validation. |
 | Civil Code articles outside the corpus's family book, from the page already fetched | public domain: laws aren't protected (Lei 9.610/1998, art. 8º, IV) | 1,817 articles, ~524 KB |
 | Portuguese Wikipedia, `wikimedia/wikipedia` 20231101.pt via the HF rows API: first 1,500 characters of 350 articles, URL kept per article | CC BY-SA 4.0; attribution kept; no model is published (§2), so nothing is redistributed | ~485 KB |
 | 14 federal laws from Planalto, including the Constitution and its transitional provisions. The catalog in `model/federal.py` records each URL. | Public domain under Lei 9.610/1998, art. 8º, IV | 5,257 accepted articles, 3,468,207 UTF-8 bytes, 3,328,868 characters |

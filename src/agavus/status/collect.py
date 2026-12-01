@@ -82,6 +82,7 @@ class Store:
   counts: dict[str, int | None] = field(default_factory=dict)
   newest_decision: str | None = None
   newest_transcript: str | None = None
+  busy: bool = False
   error: str | None = None
 
 
@@ -311,7 +312,10 @@ def _store(data_dir: Path) -> Store:
   path = data_dir / "store" / "agathe.db"
   if not path.is_file():
     raise FileNotFoundError(f"no store at {path}")
-  with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as conn:
+  with closing(
+    sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=0.2)
+  ) as conn:
+    conn.execute("BEGIN")
     tables = conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
     present = {str(row[0]) for row in tables}
     counts = {table: _int(_scalar(conn, "COUNT(*)", table, present)) for table in STORE_TABLES}
@@ -322,7 +326,20 @@ def _store(data_dir: Path) -> Store:
 
 def store(data_dir: Path) -> Store:
   """Read-only row counts of the unified store plus its newest decision and transcript."""
-  return _guarded(lambda: _store(data_dir), lambda reason: Store(error=reason))
+  try:
+    return _store(data_dir)
+  except sqlite3.OperationalError as error:
+    if store_busy(error):
+      return Store(busy=True)
+    return Store(error=_reason(error))
+  except (OSError, sqlite3.DatabaseError) as error:
+    return Store(error=_reason(error))
+
+
+def store_busy(error: sqlite3.Error) -> bool:
+  """SQLite extended result codes retain the primary code in the low byte."""
+  code = getattr(error, "sqlite_errorcode", 0)
+  return (code & 0xFF) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
 
 
 def _native_tally(path: Path) -> dict[str, tuple[int, int]]:

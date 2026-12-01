@@ -13,13 +13,23 @@ from agavus.status.api import (
   HTML_TYPE,
   JSON_TYPE,
   Sources,
+  live_payload,
   payload,
   respond,
   sources_from,
 )
 from agavus.status.page import PAGE, PANELS
 
-FAST_PANELS = {"repository", "store", "candidates", "memorization", "open_items", "jobs"}
+FAST_PANELS = {
+  "fluency_training",
+  "depth_pilot",
+  "repository",
+  "store",
+  "candidates",
+  "memorization",
+  "open_items",
+  "jobs",
+}
 FLUENCY_PANELS = ("candidates", "memorization", "open_items")
 
 
@@ -33,12 +43,54 @@ def test_fast_payload_has_documented_keys_and_no_slow_part(tmp_path: Path) -> No
   assert document["slow"] is None
   assert set(document["fast"]) == FAST_PANELS
   assert document["fast"]["store"]["error"]
+  assert document["fast"]["depth_pilot"]["records"][0]["error"] == "Awaiting snapshot"
 
 
 def test_status_route_honours_fast_query(tmp_path: Path) -> None:
   status, kind, body = respond("/api/status?fast=1", _sources(tmp_path))
   assert (status, kind) == (HTTPStatus.OK, JSON_TYPE)
   assert json.loads(body)["slow"] is None
+
+
+def test_live_route_reads_atomic_pilot_and_fluency_training_records(tmp_path: Path) -> None:
+  snapshot = tmp_path / "data/lab/depth-pilot/training.json"
+  snapshot.parent.mkdir(parents=True)
+  expected = {
+    "run": "pass-3",
+    "stage": "training",
+    "step": 12,
+    "total_steps": 25,
+    "seconds_per_step": 4.0,
+    "validation_loss": 1.2,
+    "updated_at": "2026-12-01T00:00:00+00:00",
+  }
+  snapshot.write_text(json.dumps(expected), encoding="utf-8")
+  document = live_payload(_sources(tmp_path))
+  status, kind, body = respond("/api/live", _sources(tmp_path))
+  pilot = cast(dict[str, object], document["depth_pilot"])
+  records = cast(list[dict[str, object]], pilot["records"])
+
+  assert set(document) == {
+    "generated_at",
+    "depth_pilot",
+    "activity",
+    "fluency_training",
+    "dialogue_progress",
+  }
+  assert records[0]["error"] == "Awaiting snapshot"
+  assert document["fluency_training"] == {"state": "ready"} | {
+    **expected,
+    "fluency_score": None,
+    "adequacy_score": None,
+    "judge": None,
+    "reviewed_run": None,
+    "legal_solved": None,
+    "legal_total": None,
+    "legal_run": None,
+    "capability_summary": None,
+  }
+  assert (status, kind) == (HTTPStatus.OK, JSON_TYPE)
+  assert set(json.loads(body)) == set(document)
 
 
 def test_page_and_unknown_routes(tmp_path: Path) -> None:
@@ -53,6 +105,9 @@ def test_page_shows_every_panel_in_order_without_remote_assets() -> None:
   assert positions == sorted(positions)
   assert "http://" not in PAGE
   assert "https://" not in PAGE
+  assert "if (liveLoading) return;" in PAGE
+  assert 'if (name !== "fluency_training" || !liveSeen)' in PAGE
+  assert "setInterval(loadLive, 1000);" in PAGE
 
 
 def test_unset_workspace_degrades_only_its_own_panels(tmp_path: Path) -> None:

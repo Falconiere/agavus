@@ -194,3 +194,27 @@ def test_missing_sources_report_errors_instead_of_raising(tmp_path: Path) -> Non
     collect.repository(missing),
   )
   assert all(result.error for result in results)
+
+
+def test_store_reader_sees_committed_rows_during_long_write(tmp_path: Path) -> None:
+  with closing(connect(tmp_path)) as writer:
+    writer.execute("PRAGMA journal_mode=WAL")
+    writer.execute("INSERT INTO models(id,name) VALUES ('base','Agathe')")
+    writer.commit()
+    writer.execute("BEGIN EXCLUSIVE")
+    writer.execute("INSERT INTO models(id,name) VALUES ('candidate','Agathe candidate')")
+    during = collect.store(tmp_path)
+    assert during.error is None
+    writer.commit()
+    after = collect.store(tmp_path)
+    assert (during.counts["models"], after.counts["models"]) == (1, 2)
+
+
+def test_store_reports_exclusive_maintenance_as_waiting(tmp_path: Path) -> None:
+  with closing(connect(tmp_path)) as writer:
+    writer.execute("PRAGMA journal_mode=DELETE")
+    writer.execute("BEGIN EXCLUSIVE")
+    result = collect.store(tmp_path)
+    assert result.error is None
+    assert result.busy
+    assert result.counts == {}

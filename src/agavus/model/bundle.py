@@ -53,7 +53,8 @@ def with_local(data_dir: Path, names: Sequence[str]) -> Texts:
 
 def digest(path: Path) -> str:
   """SHA-256 of a file, to compare copies and to name the data in run records."""
-  return hashlib.sha256(path.read_bytes()).hexdigest()
+  with path.open("rb") as stream:
+    return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def bundle_bytes(texts: Texts) -> bytes:

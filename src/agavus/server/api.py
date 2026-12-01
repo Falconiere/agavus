@@ -1,24 +1,79 @@
 """Loopback CPU inference API for the local chat. Conversations stay in the browser."""
 
 import json
+import re
 from collections.abc import Iterable, Iterator, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from time import perf_counter
+from typing import Protocol
 from wsgiref.types import StartResponse, WSGIApplication, WSGIEnvironment
 
+from agavus.answer.compose import Answer
+from agavus.corpus.statutes import STATUTES
 from agavus.model.agathe import AgatheModel, framed
 from agavus.model.generation import Tally, pieces
 from agavus.model.law_search import Hit
 from agavus.model.passages import Extractor
 from agavus.model.report import SAMPLE_CHARS
 from agavus.model.sft import ROLES, prompt, render_turns
+from agavus.model.sft_context import NOT_FOUND
+from agavus.model.tokenizer import encode
 
+STREAM_HEADERS = [("Content-Type", "application/x-ndjson"), ("Cache-Control", "no-store")]
 MAX_BODY = 1024 * 1024
+MAX_DOCUMENT_BODY = 16 * 1024 * 1024
+MAX_DOCUMENT_TOKENS = 1_000_000
+MAX_DOCUMENT_EXCERPT = 1200
+MIN_TERM_LENGTH = 3
+MIN_MATCH_TERMS = 2
+FLUENCY_CHARS = 240
+FLUENCY_PROMPTS = {
+  "greeting": ("Cumprimento", "Olá! Que bom falar com você. "),
+  "simple-wording": (
+    "Em palavras simples",
+    "Em palavras simples: a reunião foi adiada para amanhã. ",
+  ),
+  "time-correction": ("Correção de horário", "Correção: agora são três horas da tarde. "),
+  "daily-plan": ("Plano cotidiano", "Para organizar o dia, eu começo fazendo uma lista curta: "),
+}
 NO_EXTRACTOR = (
   "Um checkpoint de chat só responde citando trechos de lei. Instale o índice "
   "(python -m agavus.model build-search) e o reranker (python -m agavus.model fetch-reranker)."
 )
 LOOPED = "\n\n[Resposta interrompida: o modelo entrou em repetição. Confira os textos citados.]"
+FLUENCY_LOOPED = "\n\n[Texto interrompido: o modelo entrou em repetição.]"
+HELP = (
+  "Posso buscar trechos oficiais citados sobre direito de família e violência doméstica, "
+  "inclusive a Lei Maria da Penha. Não dou aconselhamento jurídico; quando não houver um "
+  "trecho que responda à pergunta, aviso que não encontrei base suficiente."
+)
+HELP_REQUEST = re.compile(
+  r"(?:como (?:voc[eê] )?pode me ajudar|(?:em que|no que) (?:voc[eê] )?(?:pode )?(?:me )?ajuda[r]?|"
+  r"o que (?:voc[eê]|vc) (?:sabe(?: fazer)?|faz|consegue fazer|pode fazer))[?!. ]*",
+  re.I,
+)
+WORDS = re.compile(r"[\wÀ-ÖØ-öø-ÿ]+")
+COMMON_DOCUMENT_TERMS = frozenset(
+  {"agora", "ainda", "como", "com", "essa", "esse", "esta", "este", "para", "que", "uma", "você"}
+)
+
+
+class Answerer(Protocol):
+  """The product's area-aware cited-answer path, used by opt-in local chat."""
+
+  def answer(self, question: str) -> Answer:
+    """Return a verified answer or an honest defer/reject."""
+
+
+@dataclass(frozen=True)
+class ChatService:
+  """Dependencies of the chat continuation route."""
+
+  model: AgatheModel
+  chat: bool
+  extractor: Extractor | None
+  answerer: Answerer | None
 
 
 def _line(value: dict[str, object]) -> bytes:
@@ -26,16 +81,30 @@ def _line(value: dict[str, object]) -> bytes:
 
 
 def _closing(
-  model: AgatheModel, prefix: str, sources: Sequence[Hit], shown: str, extra: dict[str, object]
+  model: AgatheModel,
+  prefix: str,
+  sources: Sequence[dict[str, str]],
+  shown: str,
+  extra: dict[str, object],
 ) -> bytes:
   """The last line: inference metrics with initial context use in tokens, and the sources."""
   capacity = model.config.context
   used = min(len(framed(model.tokenizer, prefix)) - 1, capacity)
   metrics = {"characters": len(shown), "used": used, "capacity": capacity} | extra
-  cited = [
-    {"name": hit.name, "number": hit.number, "origin_ref": hit.origin_ref} for hit in sources
-  ]
-  return _line({"metrics": metrics, "sources": cited})
+  return _line({"metrics": metrics, "sources": list(sources)})
+
+
+def _hit_source(hit: Hit) -> dict[str, str]:
+  """The single Planalto source whose verbatim passage was shown."""
+  return {"name": hit.name, "number": hit.number, "origin_ref": hit.origin_ref}
+
+
+def _answer_source(ref: str) -> dict[str, str]:
+  """A product citation without inventing a Planalto URL or article number."""
+  law = ref.partition(", art. ")[0]
+  url = next((row.url for row in STATUTES if row.name == law), None)
+  result = {"name": ref, "number": "", "origin_ref": ref, "label": ref}
+  return result if url is None else result | {"url": url}
 
 
 def continuation(model: AgatheModel, prefix: str) -> Iterator[bytes]:
@@ -53,19 +122,64 @@ def continuation(model: AgatheModel, prefix: str) -> Iterator[bytes]:
   yield _closing(model, prefix, (), sent, {"seconds": tally.seconds, "looped": tally.looped})
 
 
+def fluency_answer(model: AgatheModel, prompt_id: str) -> Iterator[bytes]:
+  """Greedily complete one fixed neutral prompt, never an arbitrary chat message."""
+  prompt_text = FLUENCY_PROMPTS[prompt_id][1]
+  tally = Tally()
+  sent = ""
+  for piece in pieces(model, prompt_text, FLUENCY_CHARS, True, tally):
+    sent += piece
+    yield _line({"text": piece})
+  if tally.looped:
+    yield _line({"text": FLUENCY_LOOPED})
+  extra = {
+    "seconds": tally.seconds,
+    "looped": tally.looped,
+    "fluency": True,
+    "generated": True,
+    "greedy": True,
+    "prompt_id": prompt_id,
+  }
+  yield _closing(model, prompt_text, (), sent, extra)
+
+
 def extractive_answer(
-  model: AgatheModel, prefix: str, extractor: Extractor, question: str
+  model: AgatheModel,
+  prefix: str,
+  extractor: Extractor | None,
+  question: str,
+  answerer: Answerer | None = None,
 ) -> Iterator[bytes]:
   """The best passage of the articles found, verbatim with its source, or NOT_FOUND.
 
   Metrics add the reranker `score` of the chosen passage; the articles consulted follow.
   """
   began = perf_counter()
-  shown, hits, choice = extractor.answer(question)
+  choice, answered, sources = None, False, []
+  if HELP_REQUEST.fullmatch(question.strip()):
+    shown = HELP
+  else:
+    shown = NOT_FOUND
+    if extractor is not None:
+      shown, _, choice = extractor.answer(question)
+    if answerer is not None and (choice is None or not choice.lookup):
+      answer = answerer.answer(question)
+      shown, choice, answered = answer.text, None, True
+      sources = [_answer_source(ref) for ref in answer.sources]
+    elif choice is not None and shown != NOT_FOUND:
+      sources = [_hit_source(choice.passage.hit)]
+      if choice.example:
+        sources.append(_hit_source(choice.example.hit))
+    elif extractor is None:
+      raise ValueError(NO_EXTRACTOR)
   extra: dict[str, object] = {"seconds": perf_counter() - began, "extractive": True}
   extra |= {"score": None if choice is None else round(choice.score, 3)}
+  if shown == HELP:
+    extra["help"] = True
+  if answered:
+    extra["answerer"] = True
   yield _line({"text": shown})
-  yield _closing(model, prefix, hits, shown, extra)
+  yield _closing(model, prefix, sources, shown, extra)
 
 
 def chat_prefix(messages: object) -> str:
@@ -85,8 +199,181 @@ def chat_prefix(messages: object) -> str:
   return render_turns(earlier) + prompt(text)
 
 
+def _last_question(messages: object) -> str:
+  """Return the validated final user text from a chat request."""
+  if not isinstance(messages, list) or not messages:
+    raise ValueError
+  last = messages[-1]
+  if not isinstance(last, dict) or last.get("role") != "user":
+    raise ValueError
+  text = last.get("text")
+  if not isinstance(text, str):
+    raise ValueError
+  return text
+
+
+def _paragraphs(document: str) -> Iterator[tuple[int, str]]:
+  """Yield nonempty blank-line paragraphs with stable one-based references."""
+  for number, paragraph in enumerate(re.split(r"\n[ \t]*\n", document), start=1):
+    if paragraph.strip():
+      yield number, paragraph.strip()
+
+
+def _terms(text: str) -> tuple[str, ...]:
+  """Normalized words used for exact phrase matching only."""
+  return tuple(word.casefold() for word in WORDS.findall(text))
+
+
+def _phrases(question: str) -> Iterator[tuple[str, ...]]:
+  """Yield exact question phrases with at least two nontrivial terms, longest first."""
+  query = _terms(question)
+  for size in range(min(6, len(query)), 1, -1):
+    for start in range(len(query) - size + 1):
+      phrase = query[start : start + size]
+      meaningful = [word for word in phrase if len(word) >= MIN_TERM_LENGTH]
+      if len(meaningful) >= MIN_MATCH_TERMS and not set(meaningful).issubset(COMMON_DOCUMENT_TERMS):
+        yield phrase
+
+
+def _matched_phrase(paragraph: str, question: str) -> tuple[str, ...] | None:
+  """The strongest literal normalized question phrase in a paragraph, if present."""
+  paragraph_words = f" {' '.join(_terms(paragraph))} "
+  for phrase in _phrases(question):
+    if f" {' '.join(phrase)} " in paragraph_words:
+      return phrase
+  return None
+
+
+def _excerpt(paragraph: str, phrase: tuple[str, ...]) -> str | None:
+  """Bound a verbatim window around the exact phrase retained for display."""
+  pattern = r"(?<!\w)" + r"\W+".join(map(re.escape, phrase)) + r"(?!\w)"
+  match = re.search(pattern, paragraph, flags=re.IGNORECASE)
+  if match is None:
+    return None
+  room = MAX_DOCUMENT_EXCERPT - 2
+  start = max(0, min(match.start() - room // 2, len(paragraph) - room))
+  end = min(len(paragraph), start + room)
+  left, right = ("…" if start else ""), ("…" if end < len(paragraph) else "")
+  return f"{left}{paragraph[start:end]}{right}"
+
+
+def document_answer(
+  model: AgatheModel, document: str, question: str
+) -> tuple[str, list[dict[str, str]], dict[str, object]]:
+  """Quote one uploaded-document paragraph with its local reference, or defer."""
+  tokens = len(encode(model.tokenizer, document))
+  if tokens > MAX_DOCUMENT_TOKENS:
+    raise ValueError("O documento excede 1.000.000 tokens do modelo.")
+  began = perf_counter()
+  choice: tuple[int, str, tuple[str, ...]] | None = None
+  for number, paragraph in _paragraphs(document):
+    phrase = _matched_phrase(paragraph, question)
+    if phrase is not None and (choice is None or len(phrase) > len(choice[2])):
+      choice = number, paragraph, phrase
+  metrics: dict[str, object] = {
+    "characters": 0,
+    "seconds": perf_counter() - began,
+    "document": True,
+    "document_tokens": tokens,
+    "used": 0,
+    "capacity": model.config.context,
+  }
+  if choice is None:
+    metrics["characters"] = len(NOT_FOUND)
+    return NOT_FOUND, [], metrics
+  number, paragraph, phrase = choice
+  excerpt = _excerpt(paragraph, phrase)
+  if excerpt is None:
+    metrics["characters"] = len(NOT_FOUND)
+    return NOT_FOUND, [], metrics
+  shown = f"{excerpt}\n\nFonte: documento, parágrafo {number}."
+  metrics["characters"] = len(shown)
+  source = {"name": "Documento enviado", "number": str(number), "origin_ref": f"document:{number}"}
+  return shown, [source], metrics
+
+
+def _body(env: WSGIEnvironment, maximum: int) -> dict[str, object]:
+  """Read one bounded JSON object from a WSGI request."""
+  length = int(env.get("CONTENT_LENGTH") or 0)
+  media_type = env.get("CONTENT_TYPE", "").partition(";")[0].strip().lower()
+  if not 0 < length <= maximum or media_type != "application/json":
+    raise ValueError
+  body = json.loads(env["wsgi.input"].read(length))
+  if not isinstance(body, dict):
+    raise ValueError
+  return body
+
+
+def _document_response(model: AgatheModel, body: dict[str, object]) -> Iterable[bytes]:
+  """Serialize a document-only retrieval result as the normal NDJSON response."""
+  document, question = body["document"], body["question"]
+  if not isinstance(document, str) or not isinstance(question, str) or not document or not question:
+    raise ValueError
+  shown, sources, metrics = document_answer(model, document, question)
+  return [_line({"text": shown}), _line({"metrics": metrics, "sources": sources})]
+
+
+def _special_route(
+  env: WSGIEnvironment, respond: StartResponse, headers: list[tuple[str, str]], model: AgatheModel
+) -> Iterable[bytes]:
+  """Serve the two scoped tools with the body limit and validation for each."""
+  document = env["PATH_INFO"] == "/api/document"
+  try:
+    body = _body(env, MAX_DOCUMENT_BODY if document else MAX_BODY)
+    if document:
+      response = _document_response(model, body)
+    else:
+      prompt_id = body.get("prompt_id")
+      if (
+        set(body) != {"prompt_id"}
+        or not isinstance(prompt_id, str)
+        or prompt_id not in FLUENCY_PROMPTS
+      ):
+        raise ValueError
+      response = fluency_answer(model, prompt_id)
+  except (ValueError, TypeError, KeyError):
+    respond("400 Bad Request", headers)
+    message = (
+      "Envie documento e pergunta em JSON até 1.000.000 tokens."
+      if document
+      else "Escolha um teste de português disponível."
+    )
+    return [_line({"error": message})]
+  respond("200 OK", STREAM_HEADERS)
+  return response
+
+
+def _continue_route(
+  env: WSGIEnvironment,
+  respond: StartResponse,
+  headers: list[tuple[str, str]],
+  service: ChatService,
+) -> Iterable[bytes]:
+  """Validate one generation request, keeping chat in its cited-answer path."""
+  try:
+    body = _body(env, MAX_BODY)
+    messages = body.get("messages")
+    prefix = chat_prefix(messages) if service.chat else body["prefix"]
+    question = _last_question(messages) if service.chat else ""
+    if not isinstance(prefix, str):
+      raise ValueError
+  except (ValueError, TypeError, KeyError):
+    respond("400 Bad Request", headers)
+    wanted = "as mensagens da conversa" if service.chat else "um prefixo de texto"
+    return [_line({"error": f"Envie {wanted} em JSON."})]
+  respond("200 OK", STREAM_HEADERS)
+  if service.chat:
+    return extractive_answer(service.model, prefix, service.extractor, question, service.answerer)
+  return continuation(service.model, prefix)
+
+
 def application(
-  model: AgatheModel, name: str, *, chat: bool = False, extractor: Extractor | None = None
+  model: AgatheModel,
+  name: str,
+  *,
+  chat: bool = False,
+  extractor: Extractor | None = None,
+  answerer: Answerer | None = None,
 ) -> WSGIApplication:
   """Serve checkpoint metadata and newline-delimited replies from the same model.
 
@@ -94,7 +381,7 @@ def application(
   `extractor` finds for the last question, so it never shows generated answers; without one
   it raises ValueError. Other runs take {"prefix": "..."} and sample a continuation.
   """
-  if chat and extractor is None:
+  if chat and extractor is None and answerer is None:
     raise ValueError(NO_EXTRACTOR)
   assets = Path(__file__).with_name("static")
   if not assets.is_dir():
@@ -102,11 +389,22 @@ def application(
   files = {
     "/": (assets / "index.html", "text/html"),
     "/chat.js": (assets / "chat.js", "text/javascript"),
+    "/fluency.js": (assets / "fluency.js", "text/javascript"),
     "/chat.css": (assets / "chat.css", "text/css"),
   }
   info = _line(
-    {"name": name, "parameters": model.size(), "context": model.config.context, "chat": chat}
+    {
+      "name": name,
+      "parameters": model.size(),
+      "context": model.config.context,
+      "chat": chat,
+      "document_context": "ephemeral-retrieval",
+      "fluency_prompts": [
+        {"id": prompt_id, "label": prompt[0]} for prompt_id, prompt in FLUENCY_PROMPTS.items()
+      ],
+    }
   )
+  service = ChatService(model, chat, extractor, answerer)
 
   def handle(env: WSGIEnvironment, respond: StartResponse) -> Iterable[bytes]:
     headers = [("Content-Type", "application/json"), ("Cache-Control", "no-store")]
@@ -119,25 +417,11 @@ def application(
     if route == ("GET", "/api/model"):
       respond("200 OK", headers)
       return [info]
-    if route != ("POST", "/api/continue"):
-      respond("404 Not Found", headers)
-      return [_line({"error": "Rota desconhecida."})]
-    try:
-      length = int(env.get("CONTENT_LENGTH") or 0)
-      media_type = env.get("CONTENT_TYPE", "").partition(";")[0].strip().lower()
-      if not 0 < length <= MAX_BODY or media_type != "application/json":
-        raise ValueError
-      body = json.loads(env["wsgi.input"].read(length))
-      prefix = chat_prefix(body["messages"]) if chat else body["prefix"]
-      if not isinstance(prefix, str):
-        raise ValueError
-    except (ValueError, TypeError, KeyError):
-      respond("400 Bad Request", headers)
-      wanted = "as mensagens da conversa" if chat else "um prefixo de texto"
-      return [_line({"error": f"Envie {wanted} em JSON."})]
-    respond("200 OK", [("Content-Type", "application/x-ndjson"), ("Cache-Control", "no-store")])
-    if chat and extractor is not None:
-      return extractive_answer(model, prefix, extractor, body["messages"][-1]["text"])
-    return continuation(model, prefix)
+    if method == "POST" and path in {"/api/document", "/api/fluency"}:
+      return _special_route(env, respond, headers, model)
+    if route == ("POST", "/api/continue"):
+      return _continue_route(env, respond, headers, service)
+    respond("404 Not Found", headers)
+    return [_line({"error": "Rota desconhecida."})]
 
   return handle
