@@ -2,9 +2,10 @@
 
 import argparse
 import json
+import sqlite3
 import sys
 from collections.abc import Sequence
-from contextlib import suppress
+from contextlib import closing, suppress
 from pathlib import Path
 from socketserver import ThreadingMixIn
 from wsgiref.simple_server import WSGIServer, make_server
@@ -24,6 +25,7 @@ from agavus.model.lora import load_base
 from agavus.model.report import THREADS
 from agavus.model.tokenizer import TOKENIZER_FILE
 from agavus.retrieve.encoder import Encoder, load_encoder
+from agavus.retrieve.research import Passage, nearest
 from agavus.server.api import application
 
 
@@ -43,6 +45,14 @@ class ProductAnswerer:
     """Return the normal area-aware answer for one local chat question."""
     probabilities = self._router.probabilities([question])[0]
     return compose(question, probabilities, self._storage, self._encoder)
+
+  def research(self, question: str) -> list[Passage]:
+    """Search the local statute and scholarship collections with the shared CPU encoder."""
+    path = self._storage.root / "store/agathe.db"
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+      if db.execute("SELECT 1 FROM sqlite_master WHERE name='rag_sources'").fetchone() is None:
+        return []
+      return nearest(db, self._encoder, question)
 
 
 def product_answerer(data_dir: Path) -> ProductAnswerer | None:
@@ -88,7 +98,13 @@ def serve(arguments: Sequence[str]) -> int:
   extractor = load_extractor(data_dir, db) if chat and db.is_file() else None
   answerer = product_answerer(data_dir) if chat else None
   try:
-    app = application(model, run.resolve().name, chat=chat, extractor=extractor, answerer=answerer)
+    app = application(
+      model,
+      run.resolve().name,
+      chat=chat,
+      extractor=extractor,
+      answerer=answerer,
+    )
   except ValueError as error:
     parser.exit(1, f"{error}\n")
   with make_server("127.0.0.1", options.port, app, server_class=LocalServer) as server:

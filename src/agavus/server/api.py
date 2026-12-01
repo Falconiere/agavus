@@ -2,11 +2,11 @@
 
 import json
 import re
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from time import perf_counter
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 from wsgiref.types import StartResponse, WSGIApplication, WSGIEnvironment
 
 from agavus.answer.compose import Answer
@@ -19,6 +19,7 @@ from agavus.model.report import SAMPLE_CHARS
 from agavus.model.sft import ROLES, prompt, render_turns
 from agavus.model.sft_context import NOT_FOUND
 from agavus.model.tokenizer import encode
+from agavus.retrieve.research import PUBLIC, Passage
 
 STREAM_HEADERS = [("Content-Type", "application/x-ndjson"), ("Cache-Control", "no-store")]
 MAX_BODY = 1024 * 1024
@@ -59,11 +60,23 @@ COMMON_DOCUMENT_TERMS = frozenset(
 )
 
 
+Research = Callable[[str], list[Passage]]
+ACERVO = re.compile(r"^pesquisar no acervo\s*:\s*(.+)$", re.I | re.S)
+
+
 class Answerer(Protocol):
   """The product's area-aware cited-answer path, used by opt-in local chat."""
 
   def answer(self, question: str) -> Answer:
     """Return a verified answer or an honest defer/reject."""
+
+
+@runtime_checkable
+class ResearchAnswerer(Answerer, Protocol):
+  """A local answer service with an attributed research collection."""
+
+  def research(self, question: str) -> list[Passage]:
+    """Return the public research results for a search query."""
 
 
 @dataclass(frozen=True)
@@ -74,6 +87,7 @@ class ChatService:
   chat: bool
   extractor: Extractor | None
   answerer: Answerer | None
+  research: Research | None
 
 
 def _line(value: dict[str, object]) -> bytes:
@@ -343,6 +357,30 @@ def _special_route(
   return response
 
 
+def _research_response(model: AgatheModel, lookup: Research, question: str) -> Iterable[bytes]:
+  """Show attributed search results without sending evidence to the generator."""
+  began = perf_counter()
+  hits = [p for p in lookup(question) if p.kind in PUBLIC]
+  sources = []
+  for p in hits:
+    ref = p.origin.partition(" · ")[0]
+    item = _answer_source(ref)
+    if ref.startswith(("http://", "https://")):
+      item["url"] = ref.partition(", art. ")[0]
+    kind = "Legislação" if p.kind == "statute" else "Publicação"
+    sources.append(item | {"origin_ref": p.origin, "label": f"{kind} · {p.origin} · {p.credit}"})
+  shown = "\n\n".join(f"[{i}] {p.text}" for i, p in enumerate(hits, 1)) or NOT_FOUND
+  metrics = {
+    "research": True,
+    "generated": False,
+    "characters": len(shown),
+    "used": 0,
+    "capacity": model.config.context,
+    "seconds": perf_counter() - began,
+  }
+  return [_line({"text": shown}), _line({"metrics": metrics, "sources": sources})]
+
+
 def _continue_route(
   env: WSGIEnvironment,
   respond: StartResponse,
@@ -363,6 +401,9 @@ def _continue_route(
     return [_line({"error": f"Envie {wanted} em JSON."})]
   respond("200 OK", STREAM_HEADERS)
   if service.chat:
+    request = ACERVO.fullmatch(question.strip())
+    if service.research is not None and request:
+      return _research_response(service.model, service.research, request[1].strip())
     return extractive_answer(service.model, prefix, service.extractor, question, service.answerer)
   return continuation(service.model, prefix)
 
@@ -392,19 +433,21 @@ def application(
     "/fluency.js": (assets / "fluency.js", "text/javascript"),
     "/chat.css": (assets / "chat.css", "text/css"),
   }
+  research = answerer.research if isinstance(answerer, ResearchAnswerer) else None
   info = _line(
     {
       "name": name,
       "parameters": model.size(),
       "context": model.config.context,
       "chat": chat,
+      "research": chat and research is not None,
       "document_context": "ephemeral-retrieval",
       "fluency_prompts": [
         {"id": prompt_id, "label": prompt[0]} for prompt_id, prompt in FLUENCY_PROMPTS.items()
       ],
     }
   )
-  service = ChatService(model, chat, extractor, answerer)
+  service = ChatService(model, chat, extractor, answerer, research)
 
   def handle(env: WSGIEnvironment, respond: StartResponse) -> Iterable[bytes]:
     headers = [("Content-Type", "application/json"), ("Cache-Control", "no-store")]

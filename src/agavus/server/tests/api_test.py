@@ -23,6 +23,7 @@ from agavus.model.sft_context import NOT_FOUND
 from agavus.model.tests.generation_test import TINY, TOKENIZER, silent
 from agavus.model.tests.passages_test import EMENTA_HIT, FixedFinder, KeywordReranker
 from agavus.model.tokenizer import encode
+from agavus.retrieve.research import Passage
 from agavus.server.api import (
   FLUENCY_PROMPTS,
   HELP,
@@ -245,6 +246,24 @@ def test_chat_uses_the_area_aware_answerer_and_its_actual_citation() -> None:
       "origin_ref": "Lei 11.340/2006, art. 19",
     }
   ]
+
+
+def test_chat_research_mode_quotes_a_cited_private_index_passage() -> None:
+  queries: list[str] = []
+
+  class ResearchAnswerer(FixedAnswerer):
+    def research(self, query: str) -> list[Passage]:
+      queries.append(query)
+      return [Passage("publication", "synthetic ref", "Trecho sobre guarda.", "Autoria sintética")]
+
+  app = application(silent(64), "citacoes", chat=True, answerer=ResearchAnswerer())
+  question = [{"role": "user", "text": "Pesquisar no acervo: guarda"}]
+  answer, event = [json.loads(line) for line in _lines(app, question)]
+  assert "Trecho sobre guarda." in answer["text"]
+  assert queries == ["guarda"]
+  assert event["sources"][0]["origin_ref"] == "synthetic ref"
+  assert event["metrics"]["research"] is True
+  assert event["metrics"]["used"] == 0
 
 
 @pytest.mark.parametrize("question", ["como você pode me ajudar?", "o que você sabe?"])

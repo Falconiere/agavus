@@ -35,7 +35,9 @@ function save() {
 function controls() {
   $("#new-chat").disabled = busy;
   $("#delete-chat").disabled = busy || !active();
-  $("button[type=submit]").disabled = busy || !model || !input.value.trim();
+  const query = input.value.trim();
+  $("button[type=submit]").disabled = busy || !model || !query
+    || /^pesquisar no acervo\s*:\s*$/i.test(query);
   composer.setAttribute("aria-busy", String(busy));
   for (const button of document.querySelectorAll("nav button")) button.disabled = busy;
 }
@@ -97,6 +99,7 @@ function render() {
   const metrics = chat?.metrics;
   if ($("#source-mode")) $("#source-mode").textContent = metrics?.document
     ? "Documento local efêmero"
+    : metrics?.research ? "Pesquisa em leis e publicações"
     : metrics?.help ? "Ajuda da interface"
     : (model?.chat ? "Base legal oficial" : "Contexto nativo do modelo");
   $("#elapsed").textContent = metrics ? format.format(metrics.seconds) + " s" : "—";
@@ -202,8 +205,19 @@ $("#delete-chat").onclick = () => {
   history.threads = history.threads.filter((chat) => chat.id !== history.activeId);
   select(history.threads[0]?.id || "");
 };
+const researchButton = $("#research-search");
+researchButton.onclick = () => {
+  if (busy) return;
+  if (documentFile?.files.length) return;
+  if (!/^pesquisar no acervo\s*:/i.test(input.value)) {
+    input.value = "Pesquisar no acervo: " + input.value;
+  }
+  input.focus();
+  controls();
+};
 input.oninput = controls;
 if (documentFile) documentFile.onchange = () => {
+  researchButton.disabled = Boolean(documentFile.files.length);
   $("#mode-note").textContent = documentFile.files[0]
     ? "Busca local efêmera: o arquivo não é contexto nativo nem autoridade jurídica."
     : "Modelo experimental de continuação de texto.";
@@ -229,6 +243,7 @@ try {
   const response = await fetch("/api/model");
   if (!response.ok) throw new Error();
   model = await response.json();
+  researchButton.hidden = !model.research;
   $("#checkpoint").textContent = model.name;
   $("#parameters").textContent = format.format(model.parameters);
   $("#mode-note").textContent = model.chat ? "Consulta com fontes oficiais." : "Continuação de texto.";

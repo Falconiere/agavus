@@ -68,6 +68,9 @@ the pinned multilingual E5 encoder. Each distinct passage text has one vector pe
 revision. Each occurrence keeps its own citation and credit. An existing source coordinate
 with changed content raises a conflict.
 
+The local chat offers **Pesquisar no acervo** when its search service is available.
+It returns numbered excerpts and source credits. The search runs without generating an answer.
+
 Use `--kind statute` for official law, `--kind publication` for scholarship or
 `--kind reference` for historical and encyclopedic references. Local review also supports
 `asr-review`, `example` and `validation`. These collections stay outside the default lookup.
