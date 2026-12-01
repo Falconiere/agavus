@@ -13,6 +13,7 @@ dist/
 .env
 .codex/tmp/
 .claude/tmp/
+.qwen/tmp/
 
 # Corpus (LGPD: real data never in git)
 data/
