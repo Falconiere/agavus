@@ -1,16 +1,15 @@
 """OAB bar-exam questions (multiple choice, A-D, official answer key) for Agathe's training.
 
-`fetch` downloads public Hugging Face datasets through the datasets-server rows API into
-`<data_dir>/lab/text/oab/<name>.jsonl` (raw, never edited). `questions` normalizes them. Licenses
-are recorded in docs/llm-lab.md §3: the exams carry no license, so they stay local and no model
-trained on them is published. The newest exams are held out for evaluation (`held_out`).
+`python -m agavus.model.oab_cli fetch` downloads public Hugging Face datasets through the
+datasets-server rows API into `<data_dir>/lab/text/oab/<name>.jsonl` (raw, never edited);
+`questions` normalizes them. Licenses are recorded in docs/llm-lab.md §3: the exams carry no
+license, so they stay local and no model trained on them is published. The newest exams are
+held out for evaluation (`held_out`).
 """
 
-import argparse
 import ast
 import json
 import re
-import sys
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -20,7 +19,6 @@ import httpx
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
-from agavus.config.settings import load_settings
 from agavus.corpus.anonymize import contains_personal_data
 from agavus.retrieve import research
 
@@ -206,25 +204,3 @@ def passages(pages: Path, exams: Path) -> Iterator[research.Passage]:
       yield research.Passage(
         kind="oab", origin=f"oab_exams:{question.id}", text=text, credit=CREDIT
       )
-
-
-def main(argv: list[str] | None = None) -> int:
-  parser = argparse.ArgumentParser(prog="python -m agavus.model.oab", description=__doc__)
-  parser.add_argument("command", choices=["fetch", "extract", "index"])
-  args = parser.parse_args(argv)
-  data = load_settings().data_dir
-  folder = data / FOLDER
-  exams, pages = folder / "oab_exams.jsonl", folder / "fgv-pages.jsonl"
-  if args.command == "fetch":
-    with httpx.Client(trust_env=False) as client:
-      print(f"oab_exams: {fetch(SOURCES['oab_exams'], exams, client)} rows -> {exams}")
-  elif args.command == "extract":
-    kept, held = extract(folder / "fgv", pages)
-    print(f"FGV PDFs: {kept} for training, {held} held out for evaluation -> {pages}")
-  else:
-    research.index_all(data, passages(pages, exams), "oab")
-  return 0
-
-
-if __name__ == "__main__":
-  sys.exit(main())

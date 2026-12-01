@@ -8,13 +8,12 @@ missing work. Notes are split into exam and training by a hash of the note, neve
 
 import hashlib
 import json
-import subprocess
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
 from agavus.corpus.anonymize import contains_personal_data
+from agavus.model.cache_pool import Pool, run_cached
 from agavus.model.case.redact import Redactor
 
 # Generator/reviewer -> model id (None = the reviewer default in review_batch.MODELS).
@@ -115,7 +114,8 @@ def review_schema() -> dict[str, object]:
   }
 
 
-def _json(raw: str) -> dict[str, object]:
+def json_object(raw: str) -> dict[str, object]:
+  """A model's JSON answer, tolerating a Markdown code fence."""
   text = raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
   data = json.loads(text)
   if not isinstance(data, dict):
@@ -149,7 +149,7 @@ def process(item: Item, generator: str, call: Call, redactor: Redactor) -> dict[
     generation_schema(),
     TEACHERS[generator],
   )
-  found = _json(raw).get("situacoes", [])
+  found = json_object(raw).get("situacoes", [])
   situations = [s for s in found if valid(s, redactor)] if isinstance(found, list) else []
   record: dict[str, object] = {
     "chunk": item.id,
@@ -165,7 +165,7 @@ def process(item: Item, generator: str, call: Call, redactor: Redactor) -> dict[
   reviews: dict[str, object] = {}
   for judge in reviewers(generator):
     model, answer = call(judge, REVIEW, payload, review_schema(), TEACHERS[judge])
-    reviews[model] = _json(answer).get("avaliacoes", [])
+    reviews[model] = json_object(answer).get("avaliacoes", [])
   record["reviews"] = reviews
   return record
 
@@ -197,30 +197,12 @@ def accepted(record: dict[str, object]) -> list[dict[str, object]]:
 def run(
   items: list[Item], folder: Path, call: Call, redactor: Redactor, report: Callable[[str], None]
 ) -> list[dict[str, object]]:
-  """Process every item not cached yet (generators rotate, three at a time), then gather the
+  """Process every item not cached yet (generators rotate, several at a time), then gather the
   accepted situations from the whole cache."""
-  folder.mkdir(parents=True, exist_ok=True)
   names = list(TEACHERS)
-  todo = [(i, item) for i, item in enumerate(items) if not (folder / f"{item.id}.json").is_file()]
 
-  failed: list[str] = []
+  def work(index: int, item: Item) -> dict[str, object]:
+    return process(item, names[index % len(names)], call, redactor)
 
-  def work(job: tuple[int, Item]) -> None:
-    index, item = job
-    try:
-      record = process(item, names[index % len(names)], call, redactor)
-    except (subprocess.SubprocessError, ValueError, KeyError, TypeError) as error:
-      failed.append(type(error).__name__)  # left uncached: the next run retries this chunk
-      return
-    part = folder / f"{item.id}.part"
-    part.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
-    part.replace(folder / f"{item.id}.json")
-
-  done = len(items) - len(todo)
-  with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-    for _ in pool.map(work, todo):
-      done += 1
-      report(f"{done}/{len(items)} chunks, {len(failed)} failed (retried next run)")
-  return [
-    s for path in sorted(folder.glob("*.json")) for s in accepted(json.loads(path.read_text()))
-  ]
+  records = run_cached(items, lambda item: item.id, work, Pool(folder, report, WORKERS))
+  return [s for record in records for s in accepted(record)]

@@ -239,7 +239,7 @@ Extra training text is kept under the gitignored data directory.
 | Every federal law Planalto indexes: ordinary, complementary and delegated laws, decree-laws, codes and the Constitution, each in its newest consolidated text (`model/planalto.py`) | Public domain under Lei 9.610/1998, art. 8º, IV | 18,707 law pages found on 2026-11-27; first crawl in progress |
 | FineWeb-2 Portuguese (`HuggingFaceFW/fineweb-2`, `por_Latn`): web text filtered by Hugging Face from Common Crawl, pt-BR and pt-PT mixed. Documents the residual personal-data scan flags are dropped | ODC-By 1.0, plus Common Crawl terms of use; attribution kept in the data manifest; no model is published (§2) | first file `000_00000.parquet`, 4.8 GB, of 66 (276 GB) |
 | Portuguese Wikipedia 20231101.pt, all six Parquet shards from `wikimedia/wikipedia` | CC BY-SA 4.0; local only, not yet wired into training | 1.58 GB compressed, SHA-256 verified against Hugging Face |
-| OAB bar exams 2010–2018 (`eduagarcia/oab_exams`, from the legal-nlp/oab-exams research set): 4-option questions with the official key (`python -m agavus.model.oab fetch`) | **No license stated** (upstream NOASSERTION); official public exam questions, owner decision 2026-12-01: local training only, never redistributed, no model published (§2) | 2,210 questions |
+| OAB bar exams 2010–2018 (`eduagarcia/oab_exams`, from the legal-nlp/oab-exams research set): 4-option questions with the official key (`python -m agavus.model.oab_cli fetch`) | **No license stated** (upstream NOASSERTION); official public exam questions, owner decision 2026-12-01: local training only, never redistributed, no model published (§2) | 2,210 questions |
 | FGV's own OAB PDFs from oab.fgv.br, found with Firecrawl: question booklets, answer keys and second-phase model answers (`padrão de resposta`, `gabarito justificado`) | **No license stated**; same terms as the row above. The URL, SHA-256 and size of each file are in `lab/text/oab/fgv/manifest.jsonl` | 239 PDFs, 108 MB; 180 for training, 59 held out |
 
 `uv run python -m agavus.model fetch-planalto` walks Planalto's index pages, follows each law
@@ -252,7 +252,7 @@ pages under `data/lab/text/planalto/indexes/` with a browser before crawling.
 
 Bar exams from the 43rd (2025) onwards are evaluation only: they never reach training or the
 research index, because OAB is the standard Portuguese legal benchmark and Agathe must be
-measurable on exams it has not seen. `python -m agavus.model.oab index` embeds the training side
+measurable on exams it has not seen. `python -m agavus.model.oab_cli index` embeds the training side
 (FGV pages and dataset questions with their key) as the private kind `oab`.
 
 Extra text only joins the training side. Validation, the exam and the letter
