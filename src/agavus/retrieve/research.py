@@ -5,7 +5,7 @@ import hashlib
 import heapq
 import json
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from itertools import batched
@@ -18,8 +18,9 @@ from agavus.corpus.anonymize import contains_personal_data
 from agavus.retrieve.encoder import MODEL_VERSION, Encoder, OnnxEncoder, load_encoder
 
 PUBLIC = ("statute", "publication")
-# "case": the owner's redacted private case (agavus.model.case); only read when asked for.
-KINDS = (*PUBLIC, "reference", "validation", "example", "asr-review", "case")
+# "case": the owner's redacted private case (agavus.model.case); "oab": bar-exam questions and
+# official answers (agavus.model.oab). Both are only read when asked for.
+KINDS = (*PUBLIC, "reference", "validation", "example", "asr-review", "case", "oab")
 
 
 @dataclass(frozen=True)
@@ -123,6 +124,24 @@ def nearest(
     for kind, origin, text, credit, vector in rows
   )
   return [p for _, p in heapq.nlargest(limit, ranked, key=lambda scored: scored[0])]
+
+
+def index_all(data: Path, items: Iterable[Passage], kind: str) -> int:
+  """Embed passages into the unified store in atomic batches, reporting progress; returns the
+  count. Raises when the local encoder is missing."""
+  encoder = load_encoder(data)
+  if encoder is None:
+    raise ValueError("Local multilingual encoder unavailable")
+  path = (data / "store/agathe.db").resolve()
+  count = 0
+  with closing(sqlite3.connect(f"{path.as_uri()}?mode=rw", uri=True, timeout=60)) as db:
+    prepare(db)
+    for batch in batched(items, 32):
+      put(db, encoder, list(batch))
+      count += len(batch)
+      print(f"\rindexed {count} {kind} passages", end="", flush=True)
+  print(f'\nSearch: uv run python -m agavus.retrieve.research --kind {kind} "…"')
+  return count
 
 
 def main() -> None:

@@ -5,19 +5,15 @@ Everything is written under `<data_dir>/lab/case/` (gitignored); nothing is sent
 
 import argparse
 import json
-import sqlite3
 import sys
 from collections.abc import Sequence
-from contextlib import closing
 from dataclasses import asdict
-from itertools import batched
 from pathlib import Path
 
 from agavus.config.settings import load_settings
 from agavus.model.case import names, redact, roles, situations, sources
 from agavus.model.dialogues.review_batch import call
 from agavus.retrieve import research
-from agavus.retrieve.encoder import load_encoder
 
 FOLDER = Path("lab/case")
 MIN_CHUNK = 800  # characters; shorter chunks are mostly headers and link lists
@@ -94,18 +90,8 @@ def passages(rows: list[dict[str, str]]) -> list[research.Passage]:
 
 def index(data: Path, out: Path) -> int:
   """Embed the redacted chunks into the unified store's research index (kind `case`)."""
-  encoder = load_encoder(data)
-  if encoder is None:
-    print("Local multilingual encoder unavailable", file=sys.stderr)
-    return 1
   rows = [json.loads(line) for line in (out / "chunks.jsonl").open(encoding="utf-8")]
-  path = (data / "store/agathe.db").resolve()
-  with closing(sqlite3.connect(f"{path.as_uri()}?mode=rw", uri=True, timeout=60)) as db:
-    research.prepare(db)
-    for number, batch in enumerate(batched(passages(rows), 32), 1):
-      research.put(db, encoder, list(batch))
-      print(f"\rindexed {min(number * 32, len(rows))}/{len(rows)} chunks", end="", flush=True)
-  print('\nSearch: uv run python -m agavus.retrieve.research --kind case "…"')
+  research.index_all(data, passages(rows), "case")
   return 0
 
 
