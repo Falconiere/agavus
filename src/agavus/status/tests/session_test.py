@@ -8,6 +8,7 @@ import pytest
 
 from agavus.status.session import (
   HISTORY_LIMIT,
+  LOG_LIMIT,
   NO_SESSION,
   SESSION,
   STAGE_KEYS,
@@ -34,6 +35,11 @@ TRAINING = {
   "eta_seconds": 3460,
   "history": [{"step": 10, "loss": 2.1, "validation_loss": None}],
 }
+LOG = [
+  {"at": "2026-12-01T18:23:31Z", "source": "mac", "text": "Training: step 12 of 12"},
+  {"at": "2026-12-01T18:23:35Z", "source": "gpu", "text": "step 12/12 · loss 2.238 · lr 9.0e-05"},
+]
+LOG_CONTRACT = 300  # docs/status.md: at most 300 lines, oldest first
 DOCUMENT: dict[str, object] = {
   "run": "gemma4-sft-20261201-1500",
   "updated_at": "2026-12-01T15:00:00Z",
@@ -51,10 +57,11 @@ DOCUMENT: dict[str, object] = {
   },
   "cost": {"charged_brl": 19.27, "hours": 0.33},
   "training": TRAINING,
+  "log": LOG,
 }
 
 
-def _write(data: Path, document: object) -> None:
+def write_session(data: Path, document: object) -> None:
   path = data / SESSION
   path.parent.mkdir(parents=True, exist_ok=True)
   path.write_text(json.dumps(document), encoding="utf-8")
@@ -67,7 +74,7 @@ def _ready(data: Path) -> dict[str, object]:
 
 
 def test_valid_session_is_normalized_to_all_nine_stages(tmp_path: Path) -> None:
-  _write(tmp_path, DOCUMENT)
+  write_session(tmp_path, DOCUMENT)
 
   result = _ready(tmp_path)
 
@@ -83,7 +90,7 @@ def test_valid_session_is_normalized_to_all_nine_stages(tmp_path: Path) -> None:
 
 
 def test_gpu_keeps_only_the_display_allowlist(tmp_path: Path) -> None:
-  _write(tmp_path, DOCUMENT)
+  write_session(tmp_path, DOCUMENT)
 
   result = _ready(tmp_path)
 
@@ -99,7 +106,7 @@ def test_gpu_keeps_only_the_display_allowlist(tmp_path: Path) -> None:
 def test_optional_sections_may_be_null_or_absent(tmp_path: Path) -> None:
   early = {key: value for key, value in DOCUMENT.items() if key not in {"gpu", "cost", "training"}}
   early["stages"] = []
-  _write(tmp_path, early)
+  write_session(tmp_path, early)
 
   result = _ready(tmp_path)
 
@@ -164,12 +171,24 @@ def test_corrupt_file_is_an_invalid_state_not_an_exception(tmp_path: Path, raw: 
     {"training": {**TRAINING, "history": {"step": 1}}},
     {"training": {**TRAINING, "history": [{"step": 1, "loss": True}]}},
     {"training": {**TRAINING, "history": [{"loss": 1.0}]}},
+    {"log": "Training: step 12"},
+    {"log": {"at": "2026-12-01T18:23:31Z", "source": "mac", "text": "x"}},
+    {"log": ["Training: step 12"]},
+    {"log": [{**LOG[0], "source": "box"}]},
+    {"log": [{**LOG[0], "source": None}]},
+    {"log": [{**LOG[0], "source": "MAC"}]},
+    {"log": [{**LOG[0], "at": "last night"}]},
+    {"log": [{**LOG[0], "at": 1_764_600_000}]},
+    {"log": [{**LOG[0], "at": None}]},
+    {"log": [{**LOG[0], "text": 12}]},
+    {"log": [{"source": "mac", "text": "no time"}]},
+    {"log": [LOG[0], {"at": "2026-12-01T18:23:35Z", "source": "gpu"}]},
   ],
 )
 def test_invalid_field_makes_the_session_invalid(
   tmp_path: Path, override: dict[str, object]
 ) -> None:
-  _write(tmp_path, {**DOCUMENT, **override})
+  write_session(tmp_path, {**DOCUMENT, **override})
 
   result = session(tmp_path)
 
@@ -189,7 +208,7 @@ def test_non_finite_numbers_are_rejected(tmp_path: Path, literal: str) -> None:
 
 
 def test_invalid_reason_never_echoes_the_offending_value(tmp_path: Path) -> None:
-  _write(tmp_path, {**DOCUMENT, "state": "disk_token=abc123"})
+  write_session(tmp_path, {**DOCUMENT, "state": "disk_token=abc123"})
 
   assert "abc123" not in json.dumps(session(tmp_path))
 
@@ -204,7 +223,7 @@ def test_free_text_is_capped_and_history_is_sorted_and_trimmed(tmp_path: Path) -
     "message": "x" * (TEXT_LIMIT * 3),
     "training": {**TRAINING, "history": history},
   }
-  _write(tmp_path, document)
+  write_session(tmp_path, document)
 
   result = _ready(tmp_path)
 
@@ -215,7 +234,7 @@ def test_free_text_is_capped_and_history_is_sorted_and_trimmed(tmp_path: Path) -
 
 
 def test_session_is_replaced_atomically_between_polls(tmp_path: Path) -> None:
-  _write(tmp_path, DOCUMENT)
+  write_session(tmp_path, DOCUMENT)
   assert _ready(tmp_path)["state"] == "running"
 
   path = tmp_path / SESSION
@@ -224,3 +243,48 @@ def test_session_is_replaced_atomically_between_polls(tmp_path: Path) -> None:
   replacement.replace(path)
 
   assert _ready(tmp_path)["state"] == "complete"
+
+
+def test_log_is_kept_in_order_with_its_source_and_time(tmp_path: Path) -> None:
+  write_session(tmp_path, DOCUMENT)
+
+  assert _ready(tmp_path)["log"] == LOG
+
+
+@pytest.mark.parametrize("missing", ["absent", "null", "empty"])
+def test_missing_or_empty_log_is_an_empty_list(tmp_path: Path, missing: str) -> None:
+  document = {key: value for key, value in DOCUMENT.items() if key != "log"}
+  if missing != "absent":
+    document["log"] = None if missing == "null" else []
+  write_session(tmp_path, document)
+
+  assert _ready(tmp_path)["log"] == []
+
+
+def test_long_log_text_is_truncated_not_rejected(tmp_path: Path) -> None:
+  write_session(tmp_path, {**DOCUMENT, "log": [{**LOG[0], "text": "y" * (TEXT_LIMIT + 50)}]})
+
+  (line,) = cast(list[dict[str, object]], _ready(tmp_path)["log"])
+
+  assert line["text"] == "y" * TEXT_LIMIT
+
+
+def test_only_the_newest_log_lines_are_kept(tmp_path: Path) -> None:
+  lines = [{**LOG[0], "text": f"line {number}"} for number in range(LOG_LIMIT + 25)]
+  write_session(tmp_path, {**DOCUMENT, "log": lines})
+
+  kept = cast(list[dict[str, object]], _ready(tmp_path)["log"])
+
+  assert LOG_LIMIT == LOG_CONTRACT
+  assert [line["text"] for line in kept] == [f"line {n}" for n in range(25, LOG_LIMIT + 25)]
+
+
+def test_log_text_stays_text_and_never_leaks_into_the_reason(tmp_path: Path) -> None:
+  markup = "<img src=x onerror=alert(1)> disk_token=abc123"
+  write_session(tmp_path, {**DOCUMENT, "log": [{**LOG[0], "text": markup}]})
+  assert cast(list[dict[str, object]], _ready(tmp_path)["log"])[0]["text"] == markup
+
+  write_session(tmp_path, {**DOCUMENT, "log": [{**LOG[0], "source": markup}]})
+  result = session(tmp_path)
+  assert result["state"] == "invalid"
+  assert "abc123" not in json.dumps(result)

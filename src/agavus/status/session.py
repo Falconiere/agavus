@@ -71,6 +71,8 @@ TRAINING_NUMBERS = (
 )
 TEXT_LIMIT = 400
 HISTORY_LIMIT = 1000
+LOG_LIMIT = 300
+LOG_SOURCES = ("mac", "gpu")
 MAX_NUMBER = 10**15  # keeps every value exactly representable in the page's JavaScript
 
 
@@ -202,6 +204,25 @@ def _history(value: object) -> list[dict[str, object]]:
   return sorted(points, key=lambda point: cast(int, point["step"]))
 
 
+def _log(value: object) -> list[dict[str, object]]:
+  """The newest LOG_LIMIT live-log lines, oldest first, as the orchestrator wrote them."""
+  if value is None:
+    return []
+  if not isinstance(value, list):
+    raise _InvalidSessionError("log must be a list")
+  lines: list[dict[str, object]] = []
+  for entry in value[-LOG_LIMIT:]:
+    row = _mapping(entry, "log line")
+    lines.append(
+      {
+        "at": _stamp(row.get("at"), "log time"),
+        "source": _choice(row.get("source"), "log source", LOG_SOURCES),
+        "text": _text(row.get("text"), "log text"),
+      }
+    )
+  return lines
+
+
 def _training(value: object) -> dict[str, object] | None:
   if value is None:
     return None
@@ -215,7 +236,7 @@ def _training(value: object) -> dict[str, object] | None:
 
 
 def _parse(values: dict[str, object]) -> dict[str, object]:
-  """The strictly validated session; `gpu`, `cost` and `training` may be absent or null."""
+  """The strictly validated session; `gpu`, `cost`, `training` and `log` may be absent or null."""
   return {
     "run": _text(values.get("run"), "run"),
     "updated_at": _stamp(values.get("updated_at"), "updated_at"),
@@ -226,6 +247,7 @@ def _parse(values: dict[str, object]) -> dict[str, object]:
     "gpu": _gpu(values.get("gpu")),
     "cost": _cost(values.get("cost")),
     "training": _training(values.get("training")),
+    "log": _log(values.get("log")),
   }
 
 

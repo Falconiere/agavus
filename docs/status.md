@@ -1,10 +1,9 @@
 # Status dashboard
 
-A local, read-only page that answers "where is everything at?" across the Agathe workstreams, so
-the status never has to be asked for. It uses the Python standard library only, binds
-`127.0.0.1` and writes no file of its own. It shells out to `git`, `tmux`, `fish` (with `curl`)
-and `ssh`; the one write is `ssh` recording a new box's host key in `~/.ssh/known_hosts`
-(`StrictHostKeyChecking=accept-new`).
+A local, read-only page for one question: **how is the GPU training session going right now?** It
+shows the current session of [gpu-session.md](gpu-session.md) as a calm live view that a
+non-expert can read. It uses the Python standard library only, binds `127.0.0.1` and writes no
+file. The only subprocess is `fish` (with `curl`), which lists the rented machines.
 
 ## Run it
 
@@ -13,43 +12,69 @@ uv run python -m agavus.status              # http://127.0.0.1:7863
 uv run python -m agavus.status --port 8000
 ```
 
-The page polls `/api/status?fast=1` every 10 s (local sources: files, the store, `git` and
-`tmux`) and the full `/api/status` every 60 s, because the two slow panels call the GPU provider
-and the rented box. Independently, its non-overlapping 1 s `/api/live` poll reads only atomic
-local files: the GPU training session (below), depth-pilot candidate rows, optional
-`activity.json` (`stage`, `detail`, `updated_at`), and the experimental fluency heartbeat. `training.json` holds only progress (`run`, `stage`, `step`,
-`total_steps`, `seconds_per_step`, `validation_loss`, `updated_at`); checkpoint-bound judge and
-held-out legal measurements live in optional atomic `training-quality.json`, so progress cannot
-overwrite evaluation evidence.
-On a live connection failure it retains the last successful rows and shows a banner. Any other
-path returns a JSON 404, and a failed request a JSON 500.
+`AGAVUS_DATA_DIR` locates the data folder (see `.env.example`); a relative value resolves from the
+repository root (`agavus.status.api.sources_from`). Nothing else is configured.
 
-## Configuration
+## What the page shows
 
-`AGAVUS_DATA_DIR` locates the store, and `AGAVUS_FLUENCY_DIR` locates the pt-BR fluency
-workspace (see `.env.example`); relative values resolve from the repository root
-(`agavus.status.api.sources_from`). The workspace lives outside this repo, so it has no
-default: while it is unset the three fluency panels (Memorization, Candidates, Open items) each
-report that `AGAVUS_FLUENCY_DIR` is not set, rather than guessing a path.
+In this order, all in the viewer's own time zone:
 
-The slow panels need the owner's GPU Brasil setup from [gpu-brasil.md](gpu-brasil.md):
-`GPUBRASIL_API_KEY` in the interactive `fish` shell, and the box's SSH key at
-`~/.ssh/gpu_macmini`.
+1. **Header**: "Agathe training", a state pill (Training, Finished, Failed, Waiting or No
+   session yet), the run name and "updated 3 s ago", which ticks every second.
+2. **Hero card**: the session's one-sentence message in large text, a progress ring ("Step 120 of
+   965 (12%)"), the time left in plain words ("about 58 min left", "finishes around 16:42"), the
+   training time so far, the money spent and the GPU price per hour, and the rented machine
+   ("RTX 5090 · América do Norte, running for 1 h 12 min"). When the run is finished or failed
+   and a machine is still running, an amber note says it is still billing and should be deleted.
+3. **Stages**: the nine stages as numbered cards with an icon per status (done ✓, already done ↷,
+   running spinner, failed ✕, not started ○), a plain explanation of what each does and why, its
+   detail line and how long it took.
+4. **Is the model learning?**: an inline SVG chart of the training loss (smooth line over a
+   soft area) and the validation loss (ringed points), with gridlines, axis labels, the latest
+   values and a tooltip on hover or touch. Under it, the beginner caption that explains what the
+   two lines mean.
+5. **Live log**: a terminal-style box, newest line at the bottom, each line stamped with its local
+   time and a `MAC` or `GPU` badge. A filter switches between All, Mac and GPU. It follows the
+   newest line only while you are at the bottom; scroll up and a "Jump to latest" button appears.
+6. **Footer**: the path of the file it reads and "refreshes every second".
 
-## Written for a non-expert
+Times are shown as `15:27:03`, dates as `Tue 1 Dec, 15:27` (no date when it is today), ages as
+"just now / 42 s ago / 3 min ago / 2 h ago" and durations as "45 s / 3 min / 1 h 12 min". The data
+holds ISO UTC timestamps; no raw one reaches the screen. Numbers are rounded for people: loss to
+three decimals, money to two, percentages to whole numbers.
 
-The page opens with the **Training session**, then the supporting checks. Every panel carries a
-one-sentence "what is this?" subtitle that expands jargon on first use (validation loss,
-memorization probe, adapter, box). The six expert-only panels (Agathe 100M pipeline, Agathe
-training runs, Unified store, Open items, Repository, Local jobs) sit in a collapsed
-"Technical details" section; nothing was removed, and they keep refreshing while closed.
+If the session is `running` but its file has not been rewritten for 2 minutes, an amber banner
+says so ("No update for 4 min — the session may have stopped. Run the same command again to resume
+it."), the spinner pauses and the time left becomes "last estimate". A missing or invalid file
+shows "No training session yet" (the invalid case adds why, naming the field and never its value).
+
+The page has light and dark themes (`prefers-color-scheme`), works down to about 380 px wide,
+respects `prefers-reduced-motion`, and loads nothing from the network: no fonts, scripts, images
+or CDN. A `Content-Security-Policy` meta tag enforces that, so the page can only fetch its own two
+JSON endpoints.
+
+## How it stays live
+
+| Poll | Endpoint | Reads | Period |
+| --- | --- | --- | --- |
+| Session | `/api/live` | only `session.json` (an atomic file read) | 1 s |
+| Machines | `/api/status` | `GET /api/instances` through the owner's `fish` key wrapper | 30 s |
+
+The two never wait for each other, and neither overlaps itself: a poll that is still running is
+not started again. If `/api/live` fails, the page keeps the last data and shows a banner. Any other
+path returns a JSON 404 and a failed request a JSON 500. Relative times are recomputed every
+second from the data already on the page, without refetching.
+
+The machine list needs the owner's GPU Brasil setup from [gpu-brasil.md](gpu-brasil.md):
+`GPUBRASIL_API_KEY` in the interactive `fish` shell. Without it the page says it could not check
+the machines; the rest keeps working.
 
 ## Training session file
 
 `<data_dir>/lab/gpu-session/session.json` is written atomically by the GPU run orchestrator; the
 dashboard only reads it (`agavus.status.session`). Fields: `run`, `updated_at` (ISO timestamp),
 `state` (`running`/`waiting`/`complete`/`failed`), `stage`, `message` (one plain sentence),
-`stages`, and optional `gpu`, `cost`, `training` (absent or `null` while unknown).
+`stages`, and optional `gpu`, `cost`, `training` and `log` (absent or `null` while unknown).
 
 - `stages` lists any of the nine keys, unique and in this order: `preflight`, `gpu`, `connect`,
   `upload`, `setup`, `weights`, `train`, `fetch`, `finish`. Each has `status`
@@ -61,59 +86,35 @@ dashboard only reads it (`agavus.status.session`). Fields: `run`, `updated_at` (
 - `cost`: `charged_brl`, `hours`. `training`: `step`, `total_steps`, `epoch`, `loss`,
   `validation_loss`, `learning_rate`, `seconds_per_step`, `eta_seconds`, and `history` (points of
   `step`, `loss`, `validation_loss`; the newest 1,000 are kept, ascending).
+- `log`: a list of lines, oldest first, at most 300 (the newest 300 are kept):
+
+  ```json
+  "log": [{"at": "2026-12-01T18:23:31Z", "source": "mac", "text": "Training: step 12 of 12"},
+          {"at": "2026-12-01T18:23:35Z", "source": "gpu", "text": "step 12/12 · loss 2.238"}]
+  ```
+
+  `at` is an ISO timestamp, `source` is `mac` (the orchestrator on this Mac) or `gpu` (the
+  rented machine), and `text` is cut to 400 characters. A missing or `null` `log` is an empty
+  list. A bad line (wrong type, unknown `source`, bad timestamp) invalidates the file like any
+  other field.
 - Every field is untrusted: wrong types, unknown stage keys or statuses, duplicate or
   out-of-order stages, bools, NaN/infinite, negative or oversized numbers and `step > total_steps`
-  make the whole file invalid. A missing or invalid file shows "No training session yet" (the
-  invalid case adds why, naming the field and never its value) instead of an error.
-- The section shows the message, a stepper for the nine stages, a progress bar with step X of Y,
-  an ETA in plain terms, money spent and the GPU price per hour, and an inline SVG chart of loss
-  and validation loss. "Updated N s ago" turns into a warning when a `running` session has not
-  been rewritten for 2 minutes. The ETA is then labelled as the last estimate.
+  make the whole file invalid. The page writes every piece of this text with `textContent`, so
+  markup in a message or a log line is shown as text, never run.
 
-## Panels, in page order (the last six are inside "Technical details")
+## What the machine tile shows
 
-| Panel | Source |
-| --- | --- |
-| Training session | `<data_dir>/lab/gpu-session/session.json` through the 1 s `/api/live` poll (see above). |
-| Live fluency training (research only) | Atomic heartbeat progress, per-step ETA, validation loss and freshness. Optional checkpoint-bound fluency/adequacy judge values and held-out legal scores come from the separate quality snapshot. It is never release, legal-answer, or safety evidence. |
-| GPU | `GET /api/instances` through the owner's `fish` key wrapper |
-| Box log | only when exactly one instance is `running`: its SSH address from `GET /api/instances/name:<name>`, then `ssh` for `tail -n 25 /workspace/local/session.log` and `/workspace/disco.estado`; the last `=== stage` line is shown as the stage |
-| Memorization | every `phase1/logs/memorization_*.json`, oldest first (by `generated_at`, else file time): verdict, cases, flagged counts and the recorded rule |
-| Candidates | `phase0/registry.json` models and `round2` verdicts, `phase0/judge/judge_summary.json` judge means, and native-score coverage (rows with `score_1to5` per blind id) from `phase0/scores.csv` |
-| Agathe 100M training pipeline (technical) | Local event counts for Gemma generation, Claude review and student training, plus verified migration records and legacy file presence. The timestamps show when each stage last reported progress. The store uses SQLite write-ahead logging so the dashboard can read committed counts during writes. |
-| Agathe training runs (technical) | Stage 2 `two-million` is shown first from `data/lab/depth-pilot/two-million/progress.json`, followed by stage 1 and archived 1B `wide`/`deep` comparisons. The panel shows per-run and cumulative token budgets, training duration and step time; `summary.json` also records the measured small-batch sweep, frozen 12-case dev comparison, LoRA/promotion evidence and a dated RTX 5090 quote. |
-| Store (technical) | row counts of the nine tables in `<data_dir>/store/agathe.db` (read-only URI) plus the newest decision and transcript stamps |
-| Open items (technical) | unchecked `- [ ]` lines in `phase0/RUNLOG.md`: the total and the last 14 |
-| Repository (technical) | `git status --short --branch`, `git log --oneline -5` |
-| Jobs (technical) | `tmux ls` session names (no tmux server is an empty list) |
-
-## Honesty rules the collectors follow
-
-These mirror the verdict conventions in [store.md](store.md) and the withdrawn claims in
-[llm-lab.md](llm-lab.md) §1.
-
-- A judge verdict is never shown as an owner-native one. Only a registry authority that *starts*
-  with `user` counts as native, because the judge authority itself contains the word "native"
-  ("cross-check; native authoritative") and a substring test silently misread it.
-- A candidate's gate comes from its newest native verdict when one exists, otherwise from its
-  newest verdict, and the row is labelled with that verdict's own source — `judge` when the
-  authority names the judge, `other` when it names neither — so a cross-check number is never
-  mistaken for a verdict of record. A candidate whose native coverage is incomplete shows
-  `MISSING`, and one with no native verdict shows `NONE`.
-- A memorization verdict only counts as current when its recorded rule contains `autojunk=False`
-  (case-insensitive). Probes from before that fix under-measured overlap and render as `void`.
-  The panel headlines the latest current verdict, or a banner when no probe is current.
-- Every collector returns its own `error` instead of raising, so one broken source blanks one
-  panel and never the page. In Candidates, one unreadable file is reported while the others
-  still show.
+The tile comes from the live machine list, not from the session file, so it shows what is billing
+right now: the GPU label and how long the machine has been running (only when this session rented
+it), "None rented" when nothing runs, or "Unknown" with the reason when the provider could not be
+reached. When the session is finished or failed and a machine is still `running`, the amber note
+names the hourly price and says to delete it. The dashboard never deletes anything itself.
 
 ## What it never shows
 
-No API key, `disk_token`, SSH credential or raw provider JSON. The GPU panel keeps an allowlist
-(`name`, `status`, `gpu_model_label`, `price_per_hour_brl`, `daily_stopped_brl`, `deleting`,
-`error_message`) and drops connection details; the key stays in the owner's `fish` environment
-and `curl` reads the header from stdin. Both provider calls are the read-only endpoints that
-[gpu-brasil.md](gpu-brasil.md) lists as needing no approval. The instance name, host, port and
-user are validated against strict patterns before they reach `ssh`, which is invoked as an
-argument list. The page has no remote assets, so nothing leaves the machine except the two
-read-only provider requests and the read-only `ssh` command.
+No API key, `disk_token`, SSH credential, host, IP address or port, and no raw provider JSON.
+The machine list keeps an allowlist (`name`, `status`, `gpu_model_label`, `price_per_hour_brl`,
+`daily_stopped_brl`, `deleting`, `error_message`) and drops connection details; the key stays in
+the owner's `fish` environment and `curl` reads the header from stdin. The only provider call is
+the read-only `GET /api/instances` that [gpu-brasil.md](gpu-brasil.md) lists as needing no
+approval. The page has no remote assets, so nothing leaves the machine except that one request.

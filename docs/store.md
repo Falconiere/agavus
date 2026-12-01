@@ -51,7 +51,7 @@ imply a lineage it does not have.
 ## Ingest
 
 Source: the pt-BR fluency workspace's `phase0/` folder (outside this repo; the folder
-`AGAVUS_FLUENCY_DIR` names for the [status dashboard](status.md)) exports `registry.json`
+`AGAVUS_FLUENCY_DIR` names) exports `registry.json`
 with its own `scripts/export_registry.py`. `agavus.store.ingest.ingest(workspace, data_dir)`
 takes that `phase0/` path explicitly and reads the export plus `blind_map.json`,
 `scores.csv` and `transcripts/` markdown. The export is the source of truth: models, items,
@@ -101,4 +101,4 @@ The private training collection uses a separate 64-dimensional latent semantic i
 same database. Court records are screened for scope, secrecy and residual identifiers.
 The basis is fitted on the training partition. Reserved cases stay out of training selection.
 Private web records share that basis. The default legal and publication lookup cannot read
-either collection. The local dashboard reports these as documents and E5 entries as passages.
+either collection. Counts are reported as documents and E5 entries as passages.

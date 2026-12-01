@@ -8,7 +8,7 @@ The configured `AGAVUS_DATA_DIR` defaults to `data/`.
 | `models/models.db` | Document classifier vocabulary, weights, classes, temperatures and training reports. The question router caches its fitted parameters by fingerprint. |
 | `models/encoder/` | Pinned ONNX encoder and tokenizer for CPU question routing and statute retrieval. |
 | `experiments/` | Isolated private research evidence, snapshots and reports. |
-| `store/agathe.db` | Live corpus, derived labels, raw references, watermarks, Planalto search, dialogue journals and the pt-BR evaluation registry ([store](../store.md)). The [status dashboard](../status.md) opens it read-only. |
+| `store/agathe.db` | Live corpus, derived labels, raw references, watermarks, Planalto search, dialogue journals and the pt-BR evaluation registry ([store](../store.md)). |
 
 Text insertion updates the FTS5 index `texts_fts`. BM25 weights the public reference
 and popular statute names alongside the text. The `embeddings` table stores float32

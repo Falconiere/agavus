@@ -79,9 +79,9 @@ session (findings and dispositions in `ptbr-fluency/phase0/RUNLOG.md`):
   recite its own style anchors; the next run should use ×2–4 or a single epoch and re-probe.
 
 §2's publishing ban is unchanged by any of this; these verdicts only ever governed local use.
-The local [status dashboard](status.md) shows these candidates and every probe log, treating a
-probe as current only when its recorded rule contains `autojunk=False`; older probes show as
-`void`.
+A probe counts as current only when its recorded rule contains `autojunk=False`; older probes
+are `void`. (The local [status dashboard](status.md) no longer shows candidates or probes; it
+follows the GPU training session only.)
 
 ### Base change: Gemma 4 (owner decision 2026-11-30)
 
@@ -778,7 +778,7 @@ uv run --extra lab python -m agavus.model sft --one-pass \
 ```
 
 The unified store links the reviewed examples, actual judge IDs and resulting student
-checkpoint. The status dashboard polls progress locally on port 7863. Use independent
+checkpoint. The status dashboard follows the GPU training session on port 7863. Use independent
 development dialogues and the memorization probe to evaluate a student before considering
 any promotion. Coverage of other Brazilian legal subjects requires additional area packs
 and source-specific evaluations.

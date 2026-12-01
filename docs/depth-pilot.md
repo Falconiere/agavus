@@ -130,7 +130,7 @@ On eight two-turn Portuguese development conversations, each model saw its own f
 answer before the follow-up. Each reviewer scored the shuffled, anonymous conversations
 and had to rank two known-good responses above their faulty counterparts. The wider
 checkpoint missed all three exact-format instructions. For example, it remembered
-Saturday but appended an invented time. The dashboard shows the per-checkpoint scores.
+Saturday but appended an invented time.
 
 A separate legal reading probe presents two verified passages, asks which supports the
 question and permits an insufficient-evidence answer. It reverses the passage order

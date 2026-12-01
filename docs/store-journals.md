@@ -33,7 +33,7 @@ These databases remain separate and must not be removed by this cutover:
 ## Cutover
 
 Stop dialogue evaluation/training workers before the cutover so an old process cannot append to
-a source after verification. The status dashboard is read-only and does not block migration.
+a source after verification.
 
 ```sh
 uv run python -m agavus.store.journals plan data
