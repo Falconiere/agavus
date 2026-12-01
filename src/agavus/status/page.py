@@ -1,21 +1,25 @@
 """The dashboard page: one self-contained HTML document, no external assets."""
 
-# Panel ids in page order; api_test checks them against the sections and the payload.
+from agavus.status.page_session import SESSION_SCRIPT, SESSION_STYLE
+
+# Panel ids in page order; api_test checks them against the sections and the payload. The last
+# six sit inside the collapsed "Technical details" section.
 PANELS = (
-  "pipeline",
+  "training_session",
   "fluency_training",
-  "depth_pilot",
   "gpu",
   "box",
   "memorization",
   "candidates",
-  "open_items",
+  "pipeline",
+  "depth_pilot",
   "store",
+  "open_items",
   "repository",
   "jobs",
 )
 
-PAGE = r"""<!doctype html>
+_TEMPLATE = r"""<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -35,10 +39,17 @@ body {
 header { padding: 14px 16px; background: var(--paper); border-bottom: 1px solid var(--line); }
 h1 { margin: 0; font-size: 1.25rem; }
 #updated { margin: 4px 0 0; color: var(--muted); font-size: .9rem; }
-main {
-  display: grid; gap: 14px; padding: 14px; max-width: 1600px; margin: 0 auto;
+main { max-width: 1600px; margin: 0 auto; padding: 14px; }
+main, .grid {
+  display: grid; gap: 14px;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr));
 }
+details.technical { grid-column: 1 / -1; }
+details.technical > summary {
+  padding: 10px 14px; cursor: pointer; font-weight: 700; background: var(--paper);
+  border: 1px solid var(--line); border-radius: 8px;
+}
+details.technical > .grid { margin-top: 14px; }
 section {
   min-width: 0; padding: 12px 14px; background: var(--paper);
   border: 1px solid var(--line); border-radius: 8px;
@@ -74,60 +85,96 @@ ul, ol { margin: 0; padding-left: 20px; }
 .badge.ok { color: var(--ok); background: var(--ok-bg); }
 .badge.bad { color: #ffffff; background: var(--bad); }
 .badge.big { font-size: 1.3rem; padding: 4px 14px; }
+/*SESSION_STYLE*/
 </style>
 </head>
 <body>
 <header>
   <h1>Agathe status</h1>
+  <p class="what">Where the Agathe model stands: first the GPU training run in progress, then
+    supporting checks. Everything refreshes by itself.</p>
   <p id="updated">loading</p>
 </header>
 <p id="fetch-error" class="banner" role="alert" hidden></p>
 <p id="live-error" class="banner" role="alert" hidden></p>
 <main>
-<section id="panel-pipeline" class="wide">
-  <h2>Agathe 100M training pipeline</h2>
+<section id="panel-training_session" class="wide">
+  <h2>Training session</h2>
+  <p class="what">The run that teaches the model: what it is doing now, how far along it is, what
+    it costs so far and whether it is really learning. Refreshes every second.</p>
   <div class="body"><p class="muted">Loading.</p></div>
 </section>
 <section id="panel-fluency_training" class="wide">
   <h2>Live training <span class="muted">research only</span></h2>
-  <div class="body"><p class="muted">Loading.</p></div>
-</section>
-<section id="panel-depth_pilot" class="wide">
-  <h2>Agathe training runs</h2>
+  <p class="what">The small Portuguese-conversation model trained on this Mac. Validation loss is
+    its error on text it never trained on (lower is better). Research only: it never proves an
+    answer is legally right or safe.</p>
   <div class="body"><p class="muted">Loading.</p></div>
 </section>
 <section id="panel-gpu" class="wide">
   <h2>GPU Brasil</h2>
+  <p class="what">The rented cloud graphics cards (GPUs) that do the heavy training work, and what
+    each one costs per hour while it runs.</p>
   <div class="body"><p class="muted">Waiting for the slow refresh (up to a minute).</p></div>
 </section>
 <section id="panel-box" class="wide">
   <h2>Box session log</h2>
+  <p class="what">The box is the rented remote computer. These are the last lines of its log, so
+    you can see what it is doing right now.</p>
   <div class="body"><p class="muted">Waiting for the slow refresh (up to a minute).</p></div>
 </section>
 <section id="panel-memorization" class="wide">
   <h2>Memorization probes</h2>
+  <p class="what">A memorization probe tests whether the model just repeats text it was trained on
+    instead of understanding it. Results marked void used an older, broken measurement and do
+    not count.</p>
   <div class="body"><p class="muted">Loading.</p></div>
 </section>
 <section id="panel-candidates" class="wide">
   <h2>Candidates (pt-BR fluency)</h2>
+  <p class="what">The Portuguese-fluency models being compared. The judge (an AI) scores are only
+    a cross-check; the owner's own native-speaker scores decide.</p>
   <div class="body"><p class="muted">Loading.</p></div>
 </section>
-<section id="panel-open_items">
-  <h2>Open items</h2>
+<details id="technical" class="technical">
+<summary>Technical details (for engineers)</summary>
+<div class="grid">
+<section id="panel-pipeline" class="wide">
+  <h2>Agathe 100M training pipeline</h2>
+  <p class="what">How the Agathe 100M model (about 100 million parameters, its adjustable numbers)
+    gets its data: a teacher model writes examples, Claude reviews them, then the student model
+    trains on them.</p>
+  <div class="body"><p class="muted">Loading.</p></div>
+</section>
+<section id="panel-depth_pilot" class="wide">
+  <h2>Agathe training runs</h2>
+  <p class="what">Benchmark runs that test how big and how deep the model should be. An adapter is
+    a small add-on trained on top of a frozen model instead of retraining all of it.</p>
   <div class="body"><p class="muted">Loading.</p></div>
 </section>
 <section id="panel-store">
   <h2>Unified store</h2>
+  <p class="what">How many records the local database (the unified store) holds, so you can see
+    that data is arriving.</p>
+  <div class="body"><p class="muted">Loading.</p></div>
+</section>
+<section id="panel-open_items">
+  <h2>Open items</h2>
+  <p class="what">Unfinished to-do items copied from the fluency run log.</p>
   <div class="body"><p class="muted">Loading.</p></div>
 </section>
 <section id="panel-repository">
   <h2>Repository</h2>
+  <p class="what">The code folder's current branch and its most recent commits (saved changes).</p>
   <div class="body"><p class="muted">Loading.</p></div>
 </section>
 <section id="panel-jobs">
   <h2>Local jobs</h2>
+  <p class="what">Background terminal sessions (tmux) running on this Mac.</p>
   <div class="body"><p class="muted">Loading.</p></div>
 </section>
+</div>
+</details>
 </main>
 <script>
 "use strict";
@@ -193,7 +240,9 @@ function freshness(stamp) {
   const then = Date.parse(stamp || "");
   return Number.isNaN(then) ? null : `${Math.max(0, Math.round((Date.now() - then) / 1000))}s ago`;
 }
+/*SESSION_SCRIPT*/
 const RENDER = {
+  training_session: renderSession,
   pipeline(box, d) {
     const rows = [["teacher", "Gemma 4 → Claude"], ["student", "Agathe 100M"],
       ["migration", "Live store"]].map(([id, name]) => {
@@ -414,8 +463,10 @@ function fill(name, data) {
   const box = document.querySelector(`#panel-${name} .body`);
   if (!box || !data || !RENDER[name]) return;
   box.replaceChildren();
-  if (data.error) box.append(el("p", "Collector error: " + data.error, "banner"));
-  if (data.error && !PARTIAL.includes(name)) return;
+  // An "empty" state only means the run has not started: its renderer explains that calmly.
+  const failed = data.error && data.state !== "empty";
+  if (failed) box.append(el("p", "Collector error: " + data.error, "banner"));
+  if (failed && !PARTIAL.includes(name)) return;
   try {
     RENDER[name](box, data);
   } catch (err) {
@@ -452,6 +503,7 @@ async function loadLive() {
     const res = await fetch("/api/live", { cache: "no-store" });
     if (!res.ok) throw new Error("HTTP " + res.status);
     const live = await res.json();
+    fill("training_session", live.training_session);
     fill("depth_pilot", { ...live.depth_pilot, activity: live.activity });
     fill("fluency_training", {
       ...live.fluency_training, dialogue_progress: live.dialogue_progress,
@@ -477,3 +529,7 @@ tick();
 </body>
 </html>
 """
+
+PAGE = _TEMPLATE.replace("/*SESSION_STYLE*/", SESSION_STYLE).replace(
+  "/*SESSION_SCRIPT*/", SESSION_SCRIPT
+)

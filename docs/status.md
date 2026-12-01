@@ -16,8 +16,8 @@ uv run python -m agavus.status --port 8000
 The page polls `/api/status?fast=1` every 10 s (local sources: files, the store, `git` and
 `tmux`) and the full `/api/status` every 60 s, because the two slow panels call the GPU provider
 and the rented box. Independently, its non-overlapping 1 s `/api/live` poll reads only atomic
-depth-pilot files: candidate rows, optional `activity.json` (`stage`, `detail`, `updated_at`), and
-the experimental fluency heartbeat. `training.json` holds only progress (`run`, `stage`, `step`,
+local files: the GPU training session (below), depth-pilot candidate rows, optional
+`activity.json` (`stage`, `detail`, `updated_at`), and the experimental fluency heartbeat. `training.json` holds only progress (`run`, `stage`, `step`,
 `total_steps`, `seconds_per_step`, `validation_loss`, `updated_at`); checkpoint-bound judge and
 held-out legal measurements live in optional atomic `training-quality.json`, so progress cannot
 overwrite evaluation evidence.
@@ -36,21 +36,56 @@ The slow panels need the owner's GPU Brasil setup from [gpu-brasil.md](gpu-brasi
 `GPUBRASIL_API_KEY` in the interactive `fish` shell, and the box's SSH key at
 `~/.ssh/gpu_macmini`.
 
-## Panels, in page order
+## Written for a non-expert
+
+The page opens with the **Training session**, then the supporting checks. Every panel carries a
+one-sentence "what is this?" subtitle that expands jargon on first use (validation loss,
+memorization probe, adapter, box). The six expert-only panels (Agathe 100M pipeline, Agathe
+training runs, Unified store, Open items, Repository, Local jobs) sit in a collapsed
+"Technical details" section; nothing was removed, and they keep refreshing while closed.
+
+## Training session file
+
+`<data_dir>/lab/gpu-session/session.json` is written atomically by the GPU run orchestrator; the
+dashboard only reads it (`agavus.status.session`). Fields: `run`, `updated_at` (ISO timestamp),
+`state` (`running`/`waiting`/`complete`/`failed`), `stage`, `message` (one plain sentence),
+`stages`, and optional `gpu`, `cost`, `training` (absent or `null` while unknown).
+
+- `stages` lists any of the nine keys, unique and in this order: `preflight`, `gpu`, `connect`,
+  `upload`, `setup`, `weights`, `train`, `fetch`, `finish`. Each has `status`
+  (`pending`/`running`/`done`/`skipped`/`failed`) and optional `title`, `detail`, `started_at`,
+  `finished_at`. The page always shows all nine; one the file omits is "not started yet", with
+  the dashboard's own plain-language explanation of what it does and why.
+- `gpu`: `label`, `price_per_hour_brl`, `instance_status`. Anything else (host, port, keys,
+  `disk_token`) is dropped, and `gpu_key` is not shown.
+- `cost`: `charged_brl`, `hours`. `training`: `step`, `total_steps`, `epoch`, `loss`,
+  `validation_loss`, `learning_rate`, `seconds_per_step`, `eta_seconds`, and `history` (points of
+  `step`, `loss`, `validation_loss`; the newest 1,000 are kept, ascending).
+- Every field is untrusted: wrong types, unknown stage keys or statuses, duplicate or
+  out-of-order stages, bools, NaN/infinite, negative or oversized numbers and `step > total_steps`
+  make the whole file invalid. A missing or invalid file shows "No training session yet" (the
+  invalid case adds why, naming the field and never its value) instead of an error.
+- The section shows the message, a stepper for the nine stages, a progress bar with step X of Y,
+  an ETA in plain terms, money spent and the GPU price per hour, and an inline SVG chart of loss
+  and validation loss. "Updated N s ago" turns into a warning when a `running` session has not
+  been rewritten for 2 minutes. The ETA is then labelled as the last estimate.
+
+## Panels, in page order (the last six are inside "Technical details")
 
 | Panel | Source |
 | --- | --- |
-| Agathe 100M training pipeline | Local event counts for Gemma generation, Claude review and student training, plus verified migration records and legacy file presence. The timestamps show when each stage last reported progress. The store uses SQLite write-ahead logging so the dashboard can read committed counts during writes. |
+| Training session | `<data_dir>/lab/gpu-session/session.json` through the 1 s `/api/live` poll (see above). |
 | Live fluency training (research only) | Atomic heartbeat progress, per-step ETA, validation loss and freshness. Optional checkpoint-bound fluency/adequacy judge values and held-out legal scores come from the separate quality snapshot. It is never release, legal-answer, or safety evidence. |
-| Agathe training runs | Stage 2 `two-million` is shown first from `data/lab/depth-pilot/two-million/progress.json`, followed by stage 1 and archived 1B `wide`/`deep` comparisons. The panel shows per-run and cumulative token budgets, training duration and step time; `summary.json` also records the measured small-batch sweep, frozen 12-case dev comparison, LoRA/promotion evidence and a dated RTX 5090 quote. |
 | GPU | `GET /api/instances` through the owner's `fish` key wrapper |
 | Box log | only when exactly one instance is `running`: its SSH address from `GET /api/instances/name:<name>`, then `ssh` for `tail -n 25 /workspace/local/session.log` and `/workspace/disco.estado`; the last `=== stage` line is shown as the stage |
 | Memorization | every `phase1/logs/memorization_*.json`, oldest first (by `generated_at`, else file time): verdict, cases, flagged counts and the recorded rule |
 | Candidates | `phase0/registry.json` models and `round2` verdicts, `phase0/judge/judge_summary.json` judge means, and native-score coverage (rows with `score_1to5` per blind id) from `phase0/scores.csv` |
-| Open items | unchecked `- [ ]` lines in `phase0/RUNLOG.md`: the total and the last 14 |
-| Store | row counts of the nine tables in `<data_dir>/store/agathe.db` (read-only URI) plus the newest decision and transcript stamps |
-| Repository | `git status --short --branch`, `git log --oneline -5` |
-| Jobs | `tmux ls` session names (no tmux server is an empty list) |
+| Agathe 100M training pipeline (technical) | Local event counts for Gemma generation, Claude review and student training, plus verified migration records and legacy file presence. The timestamps show when each stage last reported progress. The store uses SQLite write-ahead logging so the dashboard can read committed counts during writes. |
+| Agathe training runs (technical) | Stage 2 `two-million` is shown first from `data/lab/depth-pilot/two-million/progress.json`, followed by stage 1 and archived 1B `wide`/`deep` comparisons. The panel shows per-run and cumulative token budgets, training duration and step time; `summary.json` also records the measured small-batch sweep, frozen 12-case dev comparison, LoRA/promotion evidence and a dated RTX 5090 quote. |
+| Store (technical) | row counts of the nine tables in `<data_dir>/store/agathe.db` (read-only URI) plus the newest decision and transcript stamps |
+| Open items (technical) | unchecked `- [ ]` lines in `phase0/RUNLOG.md`: the total and the last 14 |
+| Repository (technical) | `git status --short --branch`, `git log --oneline -5` |
+| Jobs (technical) | `tmux ls` session names (no tmux server is an empty list) |
 
 ## Honesty rules the collectors follow
 
