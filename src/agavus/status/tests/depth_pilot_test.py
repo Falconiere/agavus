@@ -221,3 +221,27 @@ def test_training_accepts_a_sparse_quality_snapshot(tmp_path: Path) -> None:
   result = training(tmp_path)
   assert result["judge"] == "reviewer-v2"
   assert result["fluency_score"] is None
+
+
+def test_training_reads_validates_optional_research_index_snapshot(tmp_path: Path) -> None:
+  """Research coverage is a separate atomic record, not inferred from training progress."""
+  snapshot = tmp_path / "lab/depth-pilot/research-index.json"
+  snapshot.parent.mkdir(parents=True)
+  expected = {
+    "statutes": 2,
+    "publications": 3,
+    "validation": 4,
+    "asr": 5,
+    "examples": 6,
+    "reference": 7,
+    "court_documents": 8,
+    "web_documents": 9,
+    "updated_at": "2026-12-01T00:00:00+00:00",
+  }
+  snapshot.write_text(json.dumps(expected), encoding="utf-8")
+  result = training(tmp_path)
+  assert result["research_index"] == {"state": "ready"} | expected
+  expected["asr"] = -1
+  snapshot.write_text(json.dumps(expected), encoding="utf-8")
+  invalid = cast(dict[str, object], training(tmp_path)["research_index"])
+  assert invalid["state"] == "invalid"

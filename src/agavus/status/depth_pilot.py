@@ -152,7 +152,31 @@ def activity(data: Path) -> dict[str, str | None]:
 def training(data: Path) -> dict[str, object]:
   """Read the optional atomic fluency-training snapshot without touching its producer."""
   record = _heartbeat(data / TRAINING, "training", _valid_training, TRAINING_REQUIRED)
-  return record if record["state"] != "ready" else record | _quality(data)
+  if record["state"] == "ready":
+    record.update(_quality(data))
+  coverage = data / PILOT / "research-index.json"
+  if coverage.is_file():
+    fields = (
+      "statutes",
+      "publications",
+      "validation",
+      "asr",
+      "examples",
+      "reference",
+      "court_documents",
+      "web_documents",
+      "updated_at",
+    )
+    record["research_index"] = _heartbeat(
+      coverage,
+      "research index",
+      lambda row: (
+        isinstance(row.get("updated_at"), str)
+        and all(_nonnegative_integer(row.get(field)) for field in fields[:-1])
+      ),
+      fields,
+    )
+  return record
 
 
 def dialogue_progress(data: Path) -> dict[str, object]:

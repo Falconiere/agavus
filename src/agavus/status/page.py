@@ -192,6 +192,19 @@ const RENDER = {
   fluency_training(box, d) {
     note(box, "Next model target after Portuguese fluency training: Agathe 100M parameters.",
       "muted");
+    const index = d.research_index;
+    if (index?.state === "ready") {
+      box.append(el("h3", "Local research index"));
+      box.append(table(["Source", "Indexed"], [
+        ["Statute passages", index.statutes], ["Publication passages", index.publications],
+        ["Held-out publication passages", index.validation], ["Legal example passages",
+          index.examples], ["Transcript segments awaiting review", index.asr],
+        ["Reference passages", index.reference],
+        ["Restricted court documents", index.court_documents],
+        ["Restricted web documents", index.web_documents],
+      ]));
+      note(box, "Index updated " + index.updated_at, "muted");
+    }
     const dialogue = d.dialogue_progress;
     if (dialogue) {
       if (dialogue.state === "empty") note(box, dialogue.error, "note");
