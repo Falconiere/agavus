@@ -12,6 +12,12 @@ uv run python -m agavus.gpu train --approve-create --delete-when-done
 uv run python -m agavus.status                                    # watch it: http://127.0.0.1:7863
 ```
 
+**It keeps running when the connection drops.** The command starts itself in the local tmux
+session `agathe-train` and returns; running it again while that session works only prints how to
+watch it (`tmux attach -t agathe-train`, detach with Ctrl-b then d). On the machine, training runs
+in its own tmux session `agathe-<run>`, so a dropped SSH link stops nothing. `--here` runs in the
+current terminal instead.
+
 **Renting and deleting need explicit flags.** Without `--approve-create` the session only reuses
 a machine already named `agavus-fluency`; when none is running it stops and names the GPU and
 price it *would* rent. `--delete-when-done` deletes the machine only after the adapter is on the
