@@ -65,7 +65,7 @@ def build_dialogues(data: Path, limit: int) -> int:
   return 0
 
 
-def add_pdf(data: Path, source: Path, credit: str) -> int:
+def add_pdf(data: Path, source: Path, credit: str, kind: str = "oab") -> int:
   """Copy one owner-supplied PDF in (raw kept, SHA-256 recorded), then embed its pages."""
   folder = data / FOLDER / "extra"
   folder.mkdir(parents=True, exist_ok=True)
@@ -73,15 +73,15 @@ def add_pdf(data: Path, source: Path, credit: str) -> int:
   digest = hashlib.sha256(raw).hexdigest()
   target = folder / f"{digest[:12]}-{source.name}"
   target.write_bytes(raw)
-  entry = {"file": target.name, "sha256": digest, "bytes": len(raw), "credit": credit}
+  entry = {"file": target.name, "sha256": digest, "bytes": len(raw), "credit": credit, "kind": kind}
   with (folder / "manifest.jsonl").open("a", encoding="utf-8") as manifest:
     manifest.write(json.dumps(entry, ensure_ascii=False) + "\n")
   found = [
-    research.Passage(kind="oab", origin=f"extra:{target.name}#p{page}", text=text, credit=credit)
+    research.Passage(kind=kind, origin=f"extra:{target.name}#p{page}", text=text, credit=credit)
     for page, text in enumerate(pdf_pages(target), 1)
     if text and not contains_personal_data(text)
   ]
-  research.index_all(data, found, "oab")
+  research.index_all(data, found, kind)
   return 0
 
 
@@ -91,6 +91,12 @@ def main(argv: list[str] | None = None) -> int:
   parser.add_argument("--limit", type=int, default=100, help="questions to process (dialogues)")
   parser.add_argument("--pdf", type=Path, help="PDF to add (add)")
   parser.add_argument("--credit", default="", help="author, publisher and license (add)")
+  parser.add_argument(
+    "--kind",
+    choices=["oab", "reference"],
+    default="oab",
+    help="legal material (oab) or non-legal background such as psychology (reference)",
+  )
   args = parser.parse_args(argv)
   data = load_settings().data_dir
   folder = data / FOLDER
@@ -99,7 +105,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.pdf is None or not args.credit.strip():
       print("add needs --pdf and --credit", file=sys.stderr)
       return 2
-    return add_pdf(data, args.pdf, args.credit)
+    return add_pdf(data, args.pdf, args.credit, args.kind)
   if args.command == "dialogues":
     return build_dialogues(data, args.limit)
   if args.command == "fetch":
