@@ -72,8 +72,10 @@ session (findings and dispositions in `ptbr-fluency/phase0/RUNLOG.md`):
   write timestamped per-case detail with the probe's own sha256. The corrected rule is
   **pending owner approval**; verdicts under it are provisional. The replacement run probes all
   70 authored dialogues and all 24 DPO targets exhaustively plus 150 seeded GigaVerbo rows,
-  rather than 30 sampled rows; its early output already shows verbatim recall of several
-  authored dialogues, so the ×8 repeat overfit them.
+  rather than 30 sampled rows. Interim result at 181/244 cases: **MEMORIZATION_RISK** — 9 of the
+  70 authored dialogues were reproduced verbatim (spans 121–432 characters) plus one GigaVerbo
+  row at 104 characters, with 21 more dialogues near-threshold. The ×8 repeat made the model
+  recite its own style anchors; the next run should use ×2–4 or a single epoch and re-probe.
 
 §2's publishing ban is unchanged by any of this; these verdicts only ever governed local use.
 
