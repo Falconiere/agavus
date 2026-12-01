@@ -15,6 +15,7 @@ Implement against the design docs, not from scratch ideas.
 | labels, areas, loss matrix | `docs/extensibility.md` (areas are data packs) |
 | GPU rental, machines, disks | `docs/gpu-brasil.md` (read freely; ask before every change) |
 | LLM lab | `docs/llm-lab.md` (isolation and data rules) |
+| Agathe store, status dashboard | `docs/store.md`, `docs/status.md` (verdict authority rules) |
 
 ## Commands
 

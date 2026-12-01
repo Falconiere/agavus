@@ -78,6 +78,9 @@ session (findings and dispositions in `ptbr-fluency/phase0/RUNLOG.md`):
   recite its own style anchors; the next run should use ×2–4 or a single epoch and re-probe.
 
 §2's publishing ban is unchanged by any of this; these verdicts only ever governed local use.
+The local [status dashboard](status.md) shows these candidates and every probe log, treating a
+probe as current only when its recorded rule contains `autojunk=False`; older probes show as
+`void`.
 
 ## 2. Isolation rules
 

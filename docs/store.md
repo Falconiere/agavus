@@ -26,20 +26,33 @@ imply a lineage it does not have.
 - `models`, `runs`, `run_models` — candidates with base/source/license, eval runs.
 - `items`, `transcripts`, `scores` — the frozen pt-BR eval (42 + 2 English controls),
   blind transcripts, native-judge scores and flags.
-- `verdicts` — gate math (authority: computed), user scoring summaries and LLM-judge
-  cross-checks (both authority-labeled; raw per-item CSV pending). A judge verdict is never
-  recorded as a user score: `ingest` replaces rows by model **and** authority, so the two
-  coexist and re-ingesting stays idempotent.
-- `decisions` — provenance ledger (substitutions, waivers, routing, naming).
+- `verdicts` — gate math (authority `gate math on scores.csv`, computed from round-1
+  scores), the owner's scoring summaries and LLM-judge cross-checks (raw per-item CSV
+  pending). Each summary keeps the `authority` and `decided_at` of its `round2` entry in the
+  export, so a judge cross-check is never recorded as a user score and the two coexist for
+  one model. Owner-native summaries have an authority that *starts* with `user`; the judge
+  authority itself mentions "native", so readers must test the prefix, not the substring.
+  Every ingest deletes the model-level summary rows the export owns — gate math and any
+  run-scoped verdict belong to their own writers and are left alone — and re-inserts the
+  export's, so rewording an authority never leaves a stale twin.
+- `decisions` — provenance ledger (substitutions, waivers, routing, naming), one current row
+  per `subject`: ingest deletes each exported subject's rows and inserts the export's
+  wording, so a reworded decision replaces the old one. Subjects the export no longer lists
+  are kept; two export entries with the same subject keep only the last.
 - `knowledge` — phase 3: read-only imports for the RAG track; each row must carry
   `origin_ref`, `license`, `lgpd_class` and pass a personal-data scan before landing.
 
 ## Ingest
 
-Source: `/Volumes/Projects/ptbr-fluency/phase0/` exports `registry.json`
-(`scripts/export_registry.py`); `agavus.store.ingest.ingest(workspace, data_dir)`
-reads that export plus `blind_map.json`, `scores.csv` and transcript markdown.
-Idempotent (upserts); re-run anytime. Stdlib only — no lab/product imports.
+Source: the pt-BR fluency workspace's `phase0/` folder (outside this repo; the folder
+`AGAVUS_FLUENCY_DIR` names for the [status dashboard](status.md)) exports `registry.json`
+with its own `scripts/export_registry.py`. `agavus.store.ingest.ingest(workspace, data_dir)`
+takes that `phase0/` path explicitly and reads the export plus `blind_map.json`,
+`scores.csv` and `transcripts/` markdown. The export is the source of truth: models, items,
+transcripts and scores are upserted (runs are inserted once), round-1 gate math is
+recomputed, and summary verdicts and the exported decision
+subjects are rebuilt (above), so a re-run is idempotent even after rewording. Re-run
+anytime. Stdlib only — no lab/product imports.
 
 ## Phases
 
