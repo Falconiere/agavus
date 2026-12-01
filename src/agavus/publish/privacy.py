@@ -51,3 +51,17 @@ def ensure_no_personal_data(root: Path) -> None:
   if problems:
     names = ", ".join(str(path) for path in problems)
     raise ValueError(f"personal data found (publication blocked): {names}")
+
+
+def ensure_no_private_store(root: Path) -> None:
+  """Raise when a release tree contains the unified private database."""
+  problems = [path for path in root.rglob("agathe.db*") if path.is_file()]
+  if problems:
+    names = ", ".join(str(path.relative_to(root)) for path in problems)
+    raise ValueError(f"private unified store cannot be published: {names}")
+
+
+def ensure_publishable(root: Path) -> None:
+  """Apply every privacy boundary shared by model and Space publishing."""
+  ensure_no_personal_data(root)
+  ensure_no_private_store(root)

@@ -5,7 +5,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
-from agavus.corpus.db import DB_NAME
+from agavus.corpus import db as corpus_db
 from agavus.corpus.statutes import STATUTES, decode_html, parse_statute
 from agavus.model.chat_search import statute_names
 from agavus.model.dialogues.scenarios import Turn
@@ -69,7 +69,7 @@ class Statutes:
 def load_statutes(data_dir: Path) -> Statutes:
   """Load only registered statute rows. Source and allowed law are checked independently."""
   names = statute_names(data_dir)
-  db = (data_dir / "processed" / DB_NAME).resolve()
+  db = corpus_db.path(data_dir).resolve()
   articles = {}
   citations = {}
   with closing(sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True)) as conn:

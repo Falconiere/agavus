@@ -7,6 +7,8 @@ from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
 
+from agavus.store.journals import journal_connection
+
 
 def encoded(value: object) -> str:
   return json.dumps(value, sort_keys=True, ensure_ascii=False)
@@ -20,12 +22,23 @@ class Journal:
   def __init__(self, folder: Path) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     self.path = folder / "dialogues.sqlite"
-    with closing(sqlite3.connect(self.path)) as db, db:
-      db.execute("CREATE TABLE IF NOT EXISTS records (id TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    self.folder = folder
+    with closing(journal_connection(folder)[0]):
+      pass
+
+  def _connection(self) -> tuple[sqlite3.Connection, str | None]:
+    return journal_connection(self.folder, initialize=False)
 
   def get(self, key: str) -> str | None:
-    with closing(sqlite3.connect(self.path)) as db:
-      row = db.execute("SELECT value FROM records WHERE id=?", (key,)).fetchone()
+    db, namespace = self._connection()
+    with closing(db):
+      row = (
+        db.execute("SELECT value FROM records WHERE id=?", (key,)).fetchone()
+        if namespace is None
+        else db.execute(
+          "SELECT value FROM journal_records WHERE namespace=? AND id=?", (namespace, key)
+        ).fetchone()
+      )
     return str(row[0]) if row else None
 
   def cached(self, key: str, compute: Callable[[], str]) -> str:
@@ -41,8 +54,15 @@ class Journal:
       if existing is not None:
         return existing
       value = compute()
-      with closing(sqlite3.connect(self.path, timeout=600)) as db, db:
-        db.execute("INSERT INTO records VALUES (?,?)", (key, value))
+      db, namespace = journal_connection(self.folder, initialize=False, verify_legacy=True)
+      with closing(db), db:
+        if namespace is None:
+          db.execute("INSERT INTO records VALUES (?,?)", (key, value))
+        else:
+          db.execute(
+            "INSERT INTO journal_records(namespace,id,value) VALUES (?,?,?)",
+            (namespace, key, value),
+          )
     return value
 
   def store(self, key: str, value: str) -> None:

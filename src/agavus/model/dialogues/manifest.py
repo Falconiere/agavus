@@ -9,7 +9,7 @@ from pathlib import Path
 
 import httpx
 
-from agavus.corpus.db import DB_NAME
+from agavus.corpus import db as corpus_db
 from agavus.model import reranker
 from agavus.model.chat_search import DOMAIN_HITS, PLANALTO_HITS
 from agavus.model.dialogues.evidence import Statutes
@@ -17,7 +17,7 @@ from agavus.model.dialogues.journal import Journal, fingerprint
 from agavus.model.dialogues.pilot import calibration, examiner_id, local_version
 from agavus.model.dialogues.review import INKLING, OLLAMA, QWEN
 from agavus.model.dialogues.scenarios import Scenario
-from agavus.model.law_search import SEARCH_FILE
+from agavus.model.law_search import SEARCH_FILE, index_fingerprint
 from agavus.model.passages import MIN_SCORE
 from agavus.model.tokenizer import TOKENIZER_FILE
 from agavus.retrieve import encoder
@@ -58,7 +58,7 @@ def judge_versions() -> dict[str, str]:
 
 def embedding_hash(data: Path) -> str:
   digest = hashlib.sha256()
-  db = data / "processed" / DB_NAME
+  db = corpus_db.path(data)
   with closing(sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True)) as conn:
     for doc_id, dim, vector in conn.execute(
       "SELECT doc_id,dim,vector FROM embeddings WHERE model_version=? ORDER BY doc_id",
@@ -74,7 +74,6 @@ def configuration(data: Path, run: Path, legal: str) -> dict[str, object]:
     run / "run.json",
     run / "model.pt",
     data / TOKENIZER_FILE,
-    data / SEARCH_FILE,
     encoder.encoder_dir(data) / encoder.MODEL_FILE,
     encoder.encoder_dir(data) / encoder.TOKENIZER_FILE,
     reranker.reranker_dir(data) / reranker.MODEL_FILE,
@@ -85,6 +84,7 @@ def configuration(data: Path, run: Path, legal: str) -> dict[str, object]:
     "checkpoint": run.name,
     "local_judgment": local_version(examiner_id()),
     "embeddings": embedding_hash(data),
+    "planalto_index": index_fingerprint(data / SEARCH_FILE),
     "weights_and_search": [file_hash(p) for p in files],
     "generation_code": fingerprint(
       [

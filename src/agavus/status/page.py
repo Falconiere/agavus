@@ -2,6 +2,7 @@
 
 # Panel ids in page order; api_test checks them against the sections and the payload.
 PANELS = (
+  "pipeline",
   "fluency_training",
   "depth_pilot",
   "gpu",
@@ -83,6 +84,10 @@ ul, ol { margin: 0; padding-left: 20px; }
 <p id="fetch-error" class="banner" role="alert" hidden></p>
 <p id="live-error" class="banner" role="alert" hidden></p>
 <main>
+<section id="panel-pipeline" class="wide">
+  <h2>Agathe 100M training pipeline</h2>
+  <div class="body"><p class="muted">Loading.</p></div>
+</section>
 <section id="panel-fluency_training" class="wide">
   <h2>Live training <span class="muted">research only</span></h2>
   <div class="body"><p class="muted">Loading.</p></div>
@@ -189,6 +194,28 @@ function freshness(stamp) {
   return Number.isNaN(then) ? null : `${Math.max(0, Math.round((Date.now() - then) / 1000))}s ago`;
 }
 const RENDER = {
+  pipeline(box, d) {
+    const rows = [["teacher", "Gemma 4 → Claude"], ["student", "Agathe 100M"],
+      ["migration", "Live store"]].map(([id, name]) => {
+      const e = d.events[id];
+      if (!e) return [name, "Awaiting first run", null, null, null, null];
+      return [name, e.stage, e.total ? e.done + "/" + e.total : null,
+        e.accepted, e.detail, e.updated ? new Date(e.updated).toLocaleString() : null];
+    });
+    box.append(table(["Stage", "Last event", "Completed", "Accepted", "Detail", "Updated"], rows));
+    if (d.migration_error) return note(box, d.migration_error);
+    box.append(table(["Database", "Verified migration", "Legacy file"],
+      Object.entries(d.databases).map(([n, v]) =>
+        [n, v.verified ? ["Verified", "ok"] : "Pending",
+          v.legacy_present ? "Present" : "Absent"])));
+    note(box, d.journals + " dialogue journals indexed", "muted");
+    if (d.scored.length) {
+      box.append(el("h3", "Recent scored items"));
+      box.append(table(["Item", "Area", "Claude model", "Fluency", "Adequacy"],
+        d.scored.map((row) => [row.id, row.area, row.judge_models.join(", "),
+          row.fluency, row.adequacy])));
+    }
+  },
   fluency_training(box, d) {
     note(box, "Next model target after Portuguese fluency training: Agathe 100M parameters.",
       "muted");

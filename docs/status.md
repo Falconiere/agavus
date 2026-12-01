@@ -40,6 +40,7 @@ The slow panels need the owner's GPU Brasil setup from [gpu-brasil.md](gpu-brasi
 
 | Panel | Source |
 | --- | --- |
+| Agathe 100M training pipeline | Local event counts for Gemma generation, Claude review and student training, plus verified migration records and legacy file presence. The timestamps show when each stage last reported progress. The store uses SQLite write-ahead logging so the dashboard can read committed counts during writes. |
 | Live fluency training (research only) | Atomic heartbeat progress, per-step ETA, validation loss and freshness. Optional checkpoint-bound fluency/adequacy judge values and held-out legal scores come from the separate quality snapshot. It is never release, legal-answer, or safety evidence. |
 | Agathe training runs | Stage 2 `two-million` is shown first from `data/lab/depth-pilot/two-million/progress.json`, followed by stage 1 and archived 1B `wide`/`deep` comparisons. The panel shows per-run and cumulative token budgets, training duration and step time; `summary.json` also records the measured small-batch sweep, frozen 12-case dev comparison, LoRA/promotion evidence and a dated RTX 5090 quote. |
 | GPU | `GET /api/instances` through the owner's `fish` key wrapper |

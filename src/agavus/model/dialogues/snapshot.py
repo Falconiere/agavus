@@ -1,6 +1,5 @@
 """Freeze the CPU chat's public article indexes before the reserved run."""
 
-import shutil
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -12,10 +11,11 @@ from agavus.corpus.storage import CorpusStorage
 from agavus.model.chat_search import ChatSearch
 from agavus.model.dialogues.journal import Journal, encoded
 from agavus.model.dialogues.manifest import embedding_hash, file_hash
-from agavus.model.law_search import SEARCH_FILE
+from agavus.model.law_search import snapshot_index
 from agavus.model.passages import Extractor
 from agavus.model.reranker import load_reranker
 from agavus.retrieve.encoder import MODEL_VERSION, load_encoder
+from agavus.store.live_paths import store_path
 
 
 def _indexes(data: Path, folder: Path) -> str:
@@ -25,9 +25,10 @@ def _indexes(data: Path, folder: Path) -> str:
     raise ValueError("no domain statutes")
   with TemporaryDirectory(dir=folder) as staging:
     temporary = Path(staging)
-    copy = CorpusStorage(temporary)
+    snapshot = temporary / "processed" / db.DB_NAME
+    copy = CorpusStorage(temporary, database=snapshot)
     copy.save_texts(documents)
-    source = (data / "processed" / db.DB_NAME).resolve().as_uri()
+    source = db.path(data).resolve().as_uri()
     with (
       closing(sqlite3.connect(f"{source}?mode=ro", uri=True)) as conn,
       closing(db.connect(temporary)) as dest,
@@ -43,14 +44,11 @@ def _indexes(data: Path, folder: Path) -> str:
       )
     if embedding_hash(temporary) != embedding_hash(data):
       raise ValueError("domain vector snapshot differs")
-    # This Planalto index is immutable between whole-file replacements by build-search.
     catalog = temporary / "planalto.db"
-    shutil.copyfile(data / SEARCH_FILE, catalog)
-    expected = file_hash(data / SEARCH_FILE)
-    if file_hash(catalog) != expected:
-      raise ValueError("Planalto search index changed during freeze")
+    snapshot_index(store_path(data), catalog)
+    expected = file_hash(catalog)
     (folder / "processed").mkdir(exist_ok=True)
-    (copy.processed / db.DB_NAME).replace(folder / "processed" / db.DB_NAME)
+    snapshot.replace(folder / "processed" / db.DB_NAME)
     catalog.replace(folder / "planalto.db")
   return encoded({"planalto": expected, "domain": file_hash(folder / "processed" / db.DB_NAME)})
 
@@ -65,4 +63,6 @@ def frozen_extractor(data: Path, folder: Path) -> Extractor:
   reranker, encoder = load_reranker(data), load_encoder(data)
   if not reranker or not encoder:
     raise ValueError("CPU search requires the pinned encoder and reranker")
-  return Extractor(ChatSearch(data, catalog, CorpusStorage(folder), encoder), reranker)
+  return Extractor(
+    ChatSearch(data, catalog, CorpusStorage(folder, database=domain), encoder), reranker
+  )

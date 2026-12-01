@@ -11,7 +11,7 @@ from pathlib import Path
 
 from huggingface_hub import HfApi
 
-from agavus.publish.privacy import ensure_no_personal_data
+from agavus.publish.privacy import ensure_publishable
 
 AGAVUS_REPO = "https://github.com/Falconiere/agavus.git"
 SPACE_FILES = ("app.py", "README.md")
@@ -32,13 +32,13 @@ def stage_space(space_dir: Path, staging: Path, revision: str) -> Path:
   shutil.copytree(space_dir / "assets", staging / "assets")
   requirements = f"agavus @ git+{AGAVUS_REPO}@{revision}\ngradio\n"
   (staging / "requirements.txt").write_text(requirements, encoding="utf-8")
-  ensure_no_personal_data(staging)
+  ensure_publishable(staging)
   return staging
 
 
 def upload_space(staging: Path, repo: str) -> str:
   """Create/update the Gradio Space and upload the staged demo."""
-  ensure_no_personal_data(staging)
+  ensure_publishable(staging)
   api = HfApi()
   api.create_repo(repo, repo_type="space", space_sdk="gradio", exist_ok=True)
   api.upload_folder(

@@ -20,7 +20,7 @@ from agavus.corpus.storage import CorpusStorage
 from agavus.evals.goldset import GOLD_VERSION, ROUTING_V1
 from agavus.evals.run import EvalReport, evaluate, gold_mappings
 from agavus.publish.card import build_model_card
-from agavus.publish.privacy import ensure_no_personal_data
+from agavus.publish.privacy import ensure_publishable
 
 MIN_M_RECALL = 0.98
 MIN_PRECISION = 1.0
@@ -96,13 +96,13 @@ def stage_release(settings: Settings, staging: Path) -> EvalReport:
   )
   (staging / "README.md").write_text(card, encoding="utf-8")
   (staging / "eval_report.json").write_text(_report_json(report), encoding="utf-8")
-  ensure_no_personal_data(staging)
+  ensure_publishable(staging)
   return report
 
 
 def upload(staging: Path, repo: str) -> str:
   """Create/update the HF model repo and upload the staged release."""
-  ensure_no_personal_data(staging)
+  ensure_publishable(staging)
   api = HfApi()
   api.create_repo(repo, repo_type="model", exist_ok=True)
   api.upload_folder(repo_id=repo, folder_path=str(staging), repo_type="model")

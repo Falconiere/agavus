@@ -30,7 +30,7 @@ class Dataset:
 
 def _documents(storage: CorpusStorage) -> Iterator[TextDocument]:
   """Stream the cache without loading 100,000 full decisions into memory."""
-  path = (storage.processed / "corpus.db").resolve()
+  path = storage.database.resolve()
   with sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True) as conn:
     conn.row_factory = sqlite3.Row
     cursor = conn.execute("SELECT * FROM texts ORDER BY id")

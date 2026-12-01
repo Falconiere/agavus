@@ -163,6 +163,20 @@ a law passage or defers (see §9, quoted answers); it will not start without the
 index and the reranker. Each `text` object contains new characters. The final `metrics`
 object reports generation seconds, character count, initial context and capacity.
 
+`POST /api/document` is a separate local retrieval path for a browser-selected plain-text file:
+`{"document":"...", "question":"..."}`. It accepts up to exactly 1,000,000 active-tokenizer
+tokens in a bounded request, holds the upload only for that request, and never adds it to a model
+prompt, chat history, SQLite, or the legal search corpus. It emits a literal blank-line paragraph
+only when an exact normalized multi-word phrase from the question occurs in that paragraph, with
+`Documento enviado, parágrafo N`; otherwise it defers. The UI and metrics label this as ephemeral
+document retrieval, never as native model context or an official legal source.
+
+The opt-in **Testar o português do modelo** panel is separate again: it calls
+`POST /api/fluency` with only one pre-reviewed neutral `prompt_id` (cumprimento, reformulação
+simples, correção de horário, ou plano cotidiano). The endpoint rejects arbitrary text, decodes
+the active checkpoint greedily with loop cutting, and labels the result as generated plus the
+checkpoint name. It does not enter the legal-chat history and cannot return legal advice.
+
 Enter sends a message. Shift+Enter inserts a newline. The browser stores conversations
 and their last response metrics at this address. Clearing site data removes that history.
 Agathe generates up to 200 new characters and can end a reply immediately.
@@ -177,14 +191,14 @@ characters from the conversation supplied at the start of the reply.
 | Statute articles in the corpus (347; ~150 KB) | yes | yes |
 | Authored seed queries | yes (class head) | yes |
 | Openly licensed pt-BR text | training only; license recorded below first | yes, if license allows |
-| DJEN decisions as stored in `corpus.db` (anonymized at ingestion), minus texts the residual scan flags | training only | yes, exported from `corpus.db` |
+| DJEN decisions from the local corpus tables (anonymized at ingestion), minus texts the residual scan flags | training only | yes, exported from the local corpus |
 | Raw captures under `data/raw/` (not anonymized) | **no** | **never** |
 | Gold sets | evaluation only, never training | not needed there |
 
 **Decision 2026-11-27 (project owner):** the DJEN exclusion is lifted for lab training,
 locally and on rented GPUs. Name removal is pattern-based and incomplete (a 5,000-text
 sample had 9% flagged by the residual scan, some likely false positives), and language
-models memorize, so three safeguards stay: train only on the anonymized `corpus.db` text,
+models memorize, so three safeguards stay: train only on the anonymized corpus text,
 drop every text `contains_personal_data` flags, and keep §2's ban on publishing lab models.
 Run a memorization test before any lab model leaves the local machine or the training disk.
 
@@ -299,7 +313,7 @@ report counts and intervals, not just percentages.
 
 Use the local Mac with MPS first. CPU is the CLI default. The PyTorch wheel on macOS
 comes from PyPI. The CPU-only wheel index applies to other platforms. Case-derived text follows
-§3 on any hardware: anonymized `corpus.db` text only, never `data/raw/`.
+§3 on any hardware: anonymized corpus text only, never `data/raw/`.
 
 ```sh
 uv run --extra lab python -m agavus.model agathe civil federal --device mps \
@@ -361,7 +375,7 @@ Rules:
    explaining what was learned. The user pays; agents act only with approval
    for each action ([gpu-brasil.md](gpu-brasil.md)).
 3. Upload only lab code and allowlisted data. No repo tokens, `.env`,
-   `corpus.db` or `data/raw/` on the machine; use a dedicated SSH key.
+   the full private database or `data/raw/` on the machine; use a dedicated SSH key.
 4. Export allowlisted text to a file locally, inspect it, then upload that.
 5. Save every run to the `agavus-training` disk (`/workspace/disco/agavus/`).
    It is synced storage, not a backup: also download important checkpoints and
@@ -486,7 +500,7 @@ it measures the held-out loss and ends with the weights of the lowest check, rec
 
 Agathe answers from retrieved articles placed in its context, not from memory
 (`model/law_search.py`, `model/sft_context.py`). `build-search` indexes every crawled Planalto
-article in SQLite FTS5 (BM25, accents folded) at `data/lab/text/planalto/search.db`, keeping
+article in SQLite FTS5 (BM25, accents folded) in the unified `data/store/agathe.db`, keeping
 each row's `origin_ref` and law name; each law's ementa is a row too, cited by the law's url
 and labeled "<lei>, ementa". Words in every name or article ("lei", "art", "nº") are not
 searched. A question that names a law by kind and number ("art. 49 da Lei 8.078", "Lei
@@ -518,8 +532,8 @@ loss and question-vs-neutral PMI both picked wrong passages and failed to defer)
 quotes instead of generating (`model/chat_search.py`, `model/passages.py`, `model/reranker.py`):
 
 - Search: the domain statutes (Lei 11.340, 12.318, 13.058, 14.994, Civil Code família book)
-  come from the product's `corpus.db` through its E5 statute search, cited by their Planalto url
-  and name; the rest from `search.db` by BM25. Training reads neither path: the exam stays clean.
+  come from the product’s corpus tables through E5 statute search, cited by their Planalto url
+  and name; the rest from the Planalto index by BM25. Training reads neither path: the exam stays clean.
 - Passages: each article whole, its caput with incisos, and each paragraph.
 - Reranker: pretrained `BAAI/bge-reranker-v2-m3` (Apache-2.0), onnx-community int8 export pinned
   by revision, on CPU (`python -m agavus.model fetch-reranker`, ~560 MB in `data/models/`). It
@@ -715,3 +729,53 @@ adequacy and continuity, including literal support for citations. Both judges ca
 record that a mandatory abstention or an official quote sounds formal. The report lists failures,
 inconclusive cases and pending cases separately. A perfect score describes this
 automated examination alone.
+
+### MacBook Gemma teacher and Claude reviewer
+
+The student starts from Agathe's own `q-planalto-djen-100m-60k` weights. Gemma 4 writes
+Brazilian Portuguese everyday exchanges and variations of family-law and domestic-violence
+questions, including the crime of breaching a protective order. For legal rows the loader
+supplies the answer and citation from the official statute snapshot. Training examples
+come from training families. Claude reviews the synthetic exchange and the public legal
+passage for naturalness, adequacy and support. Each numerical score must reach 4/5 and
+support must be true. A score here evaluates a training example.
+
+On the MacBook start MLX with the installed model and keep it bound to loopback.
+
+```sh
+~/Projects/.venv-agathe/bin/mlx_lm.server \
+  --model ~/Projects/models/gemma-4-12b-it-4bit --host 127.0.0.1 --port 18864 \
+  --chat-template-args '{"enable_thinking":false}'
+```
+
+On the Mac mini, forward that port and use the authenticated Claude CLI.
+
+```sh
+ssh -NT -L 127.0.0.1:18864:127.0.0.1:18864 macbook
+```
+
+In another terminal, start with one example in each group. Increasing `--per-area`
+asks for further variations. Completed model calls are cached under the private lab directory.
+
+```sh
+uv run --extra lab python -m agavus.model distill \
+  --model /Users/falconiere/Projects/models/gemma-4-12b-it-4bit --per-area 1
+```
+
+The command prints the content-addressed directory containing the accepted
+`train.jsonl` and the full `report.json`. Set `PILOT` to that directory.
+Use a fresh checkpoint directory for each student run.
+
+```sh
+uv run --extra lab python -m agavus.model sft --one-pass \
+  --run data/lab/runs/q-planalto-djen-100m-60k --out data/lab/runs/gemma-student-01 \
+  --bundle data/lab/export/bundles/texts-planalto-djen.json \
+  --train "$PILOT/train.jsonl" --eval data/lab/dialogues/sft/dev.jsonl \
+  --distillation-report "$PILOT/report.json"
+```
+
+The unified store links the reviewed examples, actual judge IDs and resulting student
+checkpoint. The status dashboard polls progress locally on port 7863. Use independent
+development dialogues and the memorization probe to evaluate a student before considering
+any promotion. Coverage of other Brazilian legal subjects requires additional area packs
+and source-specific evaluations.

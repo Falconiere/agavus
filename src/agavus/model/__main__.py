@@ -34,11 +34,13 @@ from agavus.model.chat_eval import run_eval_chat
 from agavus.model.checkpoint import load_checkpoint
 from agavus.model.data import Split, load_articles, load_case_texts, split_articles
 from agavus.model.dialogues.cli import run_dialogues
+from agavus.model.dialogues.distill import run_distill
 from agavus.model.dialogues.everyday_teacher import run_teach_everyday
+from agavus.model.dialogues.manifest import file_hash
 from agavus.model.dialogues.prose import run_prose
 from agavus.model.extra import fetch_wikipedia, save_wikipedia, without_leaks
 from agavus.model.federal import fetch_federal
-from agavus.model.law_search import SEARCH_FILE, build_index, index_counts
+from agavus.model.law_search import SEARCH_FILE, build_index, has_index, index_counts
 from agavus.model.network import (
   CLUES,
   REFUSED,
@@ -88,6 +90,9 @@ from agavus.model.tokenizer import (
 )
 from agavus.model.training import LOG_EVERY
 from agavus.server.__main__ import serve
+from agavus.status.progress import Activity
+from agavus.status.progress import record as activity
+from agavus.store.distillation import index_report, index_student
 
 HIDDEN = 8
 NETWORK_SEED = 0
@@ -376,7 +381,7 @@ def run_build_sft_context(arguments: list[str]) -> int:
       print(f"build-sft-context: no teacher file at {options.teacher}, skipped")
     elif options.teacher:
       train += teacher_for_training(load_conversations(options.teacher), held_out)
-    if not db.is_file():
+    if not has_index(db):
       raise ValueError(f"no search index at {db}")
     for name, part in (("context-train", train), ("context-eval", evaluated)):
       shares = Deferrals(negatives=0.1, unrelated=options.unrelated)
@@ -390,10 +395,9 @@ def run_build_sft_context(arguments: list[str]) -> int:
   return 0
 
 
-def run_sft(arguments: list[str]) -> int:
-  """Chat-tune a saved Agathe run on the rule conversations; the result serves as a chat."""
-  data_dir = load_settings().data_dir
-  defaults = TuneConfig()
+def _sft_options(arguments: list[str], data_dir: Path, defaults: TuneConfig) -> argparse.Namespace:
+  """Parse tuning inputs before loading any checkpoint."""
+  torch.set_num_threads(THREADS)
   parser = argparse.ArgumentParser(prog="python -m agavus.model sft")
   parser.add_argument("--run", type=Path, required=True, help="base run folder")
   parser.add_argument("--out", type=Path, required=True, help="folder for the tuned run")
@@ -410,43 +414,111 @@ def run_sft(arguments: list[str]) -> int:
   parser.add_argument("--bundle", type=Path, default=data_dir / BUNDLE_FILE)
   parser.add_argument("--train", type=Path, default=data_dir / SFT_DIR / "rules-train.jsonl")
   parser.add_argument("--eval", type=Path, default=data_dir / SFT_DIR / "rules-eval.jsonl")
+  parser.add_argument(
+    "--distillation-report", type=Path, help="link this student to a scored teacher report"
+  )
   options = parser.parse_args(arguments)
   if options.steps < 1 or options.batch < 1 or not options.rate > 0:
     parser.error("--steps, --batch and --rate must be positive")
-  torch.set_num_threads(THREADS)
+  return options
+
+
+def _student_activity(data: Path, enabled: bool, event: Activity) -> None:
+  if enabled:
+    activity(data, "student", event)
+
+
+def _student_observer(
+  data: Path, enabled: bool, name: str, total: int
+) -> tuple[Callable[[tuple[int, int]], None] | None, list[int]]:
+  latest = [0, total]
+  if not enabled:
+    return None, latest
+
+  def observe(count: tuple[int, int]) -> None:
+    latest[:] = count
+    activity(data, "student", Activity("Training", name, *count))
+
+  return observe, latest
+
+
+def run_sft(arguments: list[str]) -> int:
+  """Chat-tune a saved Agathe checkpoint and record its training provenance."""
+  data_dir = load_settings().data_dir
+  options = _sft_options(arguments, data_dir, TuneConfig())
+  distillation = options.distillation_report is not None
+  _student_activity(data_dir, distillation, Activity("Loading checkpoint", options.run.name, 0, 0))
   try:
+    if options.distillation_report:
+      if (options.out / "model.pt").exists() or (options.out / "run.json").exists():
+        raise ValueError("choose a fresh output directory for the trained student")
+      source = json.loads(options.distillation_report.read_bytes())
+      if source["student_base"] != options.run.name or source["train_sha256"] != file_hash(
+        options.train
+      ):
+        raise ValueError("checkpoint or training rows differ from the teacher report")
+      index_report(data_dir, options.distillation_report)
     base = load_checkpoint(options.run, options.bundle, options.tokenizer, data_dir)
     record = json.loads((options.run / "run.json").read_bytes())
     train_set = load_conversations(options.train)
     held_out = load_conversations(options.eval)
   except (OSError, ValueError) as error:
+    _student_activity(data_dir, distillation, Activity("Failed", type(error).__name__, 0, 0))
     print(f"lab: sft failed: {error} — run `python -m agavus.model build-sft` first?")
     return 1
-  model = placed(base, replace(base.config, device=options.device, bf16=options.bf16))
-  settings = replace(defaults, rate=options.rate, batch=options.batch, log_every=LOG_EVERY)
+  settings = replace(TuneConfig(), rate=options.rate, batch=options.batch, log_every=LOG_EVERY)
   updates = len(range(0, len(train_set), settings.batch)) if options.one_pass else options.steps
   print(f"sft: {len(train_set)} train, {len(held_out)} held-out, {updates} steps", flush=True)
-  model, history = tune(
-    model, train_set, settings, TuneRun(None if options.one_pass else updates, held_out)
-  )
-  loss = masked_loss(model, model.tokenizer, held_out)
-  print(f"masked loss held-out: {loss:.4f} nats per answer token")
-  tuned: dict[str, object] = {key: record[key] for key in BASE_FIELDS if key in record}
-  tuned |= {
-    "chat": True,
-    "base": options.run.resolve().name,
-    "parameters": model.size(),
-    "steps": updates,
-    "tune": {"rate": settings.rate, "batch": settings.batch, "seed": settings.seed},
-    "conversations": {"train": len(train_set), "held_out": len(held_out)},
-    "history": history,
-    "masked_loss_held_out": loss,
-  }
-  if history:
-    tuned["best_step"] = min(history, key=lambda row: row[2])[0]
-  if options.one_pass:
-    tuned["sampling"] = "one seeded permutation of all training rows"
-  save_run(options.out, model, tuned)
+  try:
+    observe, latest = _student_observer(data_dir, distillation, options.out.name, updates)
+    model = placed(base, replace(base.config, device=options.device, bf16=options.bf16))
+    _student_activity(data_dir, distillation, Activity("Training", options.out.name, 0, updates))
+    model, history = tune(
+      model,
+      train_set,
+      settings,
+      TuneRun(
+        None if options.one_pass else updates,
+        held_out,
+        observe,
+      ),
+    )
+    print(
+      f"masked loss held-out: {(loss := masked_loss(model, model.tokenizer, held_out)):.4f} nats "
+      "per answer token"
+    )
+    tuned: dict[str, object] = {key: record[key] for key in BASE_FIELDS if key in record}
+    tuned |= {
+      "chat": True,
+      "base": options.run.resolve().name,
+      "parameters": model.size(),
+      "steps": updates,
+      "tune": {"rate": settings.rate, "batch": settings.batch, "seed": settings.seed},
+      "conversations": {"train": len(train_set), "held_out": len(held_out)},
+      "history": history,
+      "masked_loss_held_out": loss,
+    }
+    if history:
+      tuned["best_step"] = min(history, key=lambda row: row[2])[0]
+    if options.one_pass:
+      tuned["sampling"] = "one seeded permutation of all training rows"
+    if distillation:
+      tuned["distillation_run"] = source["run_id"]
+      tuned["train_sha256"] = source["train_sha256"]
+      tuned["eval_sha256"] = file_hash(options.eval)
+    save_run(options.out, model, tuned)
+    if distillation:
+      index_student(data_dir, options.distillation_report, options.out / "model.pt")
+      _student_activity(
+        data_dir, distillation, Activity("Checkpoint indexed", options.out.name, updates, updates)
+      )
+  except KeyboardInterrupt:
+    _student_activity(data_dir, distillation, Activity("Interrupted", options.out.name, *latest))
+    raise
+  except (OSError, RuntimeError, ValueError) as error:
+    _student_activity(data_dir, distillation, Activity("Failed", type(error).__name__, *latest))
+    print(f"lab: sft failed: {error}")
+    return 1
   return 0
 
 
@@ -460,6 +532,7 @@ def main(arguments: list[str]) -> int:
     "agathe": run_agathe,
     "chat": serve,
     "dialogues": run_dialogues,
+    "distill": run_distill,
     "dialogue-prose": run_prose,
     "eval-chat": run_eval_chat,
     "eval-quotes": run_eval_quotes,

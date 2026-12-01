@@ -122,6 +122,7 @@ def _execute(
     / "transcripts"
     / fingerprint(
       {k: setup[k] for k in ("weights_and_search", "generation_code", "legal", "embeddings")}
+      | {"planalto_index": setup["planalto_index"]}
     )
   )
 

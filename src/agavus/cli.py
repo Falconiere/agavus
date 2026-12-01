@@ -6,6 +6,7 @@ per docs/cli.md. Exit codes for -p: 0 accept · 10 defer · 20 reject · 1 error
 
 import argparse
 import json
+import sqlite3
 import sys
 from collections.abc import Sequence
 from dataclasses import asdict
@@ -34,6 +35,18 @@ from agavus.publish.space_release import stage_space, upload_space
 from agavus.retrieve.dense import index_statutes, search_statutes
 from agavus.retrieve.encoder import download_encoder, load_encoder
 from agavus.retrieve.search import search
+from agavus.status.progress import Activity, record
+from agavus.store.live import (
+  MigrationReport,
+  VerificationError,
+)
+from agavus.store.live import (
+  check as check_live_store,
+)
+from agavus.store.live import (
+  migrate as migrate_live_store,
+)
+from agavus.store.live_paths import MigrationRequiredError
 
 DEFAULT_LIMIT = 500
 RETRIEVAL_DEPTH = 10
@@ -42,6 +55,37 @@ SPACE_DIR = Path("space")
 
 def _print_json(payload: dict[str, object]) -> None:
   print(json.dumps(payload, ensure_ascii=False, indent=2))
+
+
+def _run_migrate_store(settings: Settings, action: str) -> int:
+  """Copy or verify legacy live databases; never removes either source."""
+  stage = "copying" if action == "copy" else "verifying"
+  record(settings.data_dir, "migration", Activity(stage, "starting", 0, 2))
+  try:
+    result = (
+      migrate_live_store(settings.data_dir)
+      if action == "copy"
+      else check_live_store(settings.data_dir)
+    )
+  except (MigrationRequiredError, VerificationError, OSError, sqlite3.Error) as error:
+    record(settings.data_dir, "migration", Activity("error", str(error), 0, 2))
+    print(f"migrate-store: {error}")
+    return 1
+  payload: dict[str, object]
+  payload = asdict(result) if isinstance(result, MigrationReport) else result
+  payload["retirement_checks"] = [
+    "run `agavus migrate-store check` immediately before retiring legacy files",
+    "run `toolu ast-grep symbol DB_NAME src/agavus` and inspect every legacy-path reference",
+    "run `toolu ast-grep symbol LEGACY_SEARCH_FILE src/agavus` and inspect every reference",
+  ]
+  components = (
+    sum(name in result.tables for name in ("texts", "articles"))
+    if isinstance(result, MigrationReport)
+    else 2
+  )
+  record(settings.data_dir, "migration", Activity("verified", action, components, 2))
+  _print_json(payload)
+  return 0
 
 
 def _trace(
@@ -359,6 +403,10 @@ def _parser() -> argparse.ArgumentParser:
     help="evaluate article ranking and delivered primary citations",
   )
   sub.add_parser("embed", parents=[common], help="download the encoder and index statutes")
+  migrate_store = sub.add_parser(
+    "migrate-store", parents=[common], help="copy/check legacy databases in the unified store"
+  )
+  migrate_store.add_argument("action", choices=("copy", "check"))
   search_cmd = sub.add_parser(
     "search", parents=[common], help="BM25 + citation search over the corpus"
   )
@@ -399,6 +447,7 @@ def main(argv: Sequence[str] | None = None) -> int:
       else _run_eval(settings, args.as_json)
     ),
     "embed": lambda: _run_embed(settings),
+    "migrate-store": lambda: _run_migrate_store(settings, args.action),
     "search": lambda: _run_search(settings, args.query, args.limit, args.as_json),
     "publish": lambda: _run_publish(
       settings, args.repo, args.space_repo, args.revision, args.bootstrap

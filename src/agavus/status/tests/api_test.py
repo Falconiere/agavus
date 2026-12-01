@@ -21,6 +21,7 @@ from agavus.status.api import (
 from agavus.status.page import PAGE, PANELS
 
 FAST_PANELS = {
+  "pipeline",
   "fluency_training",
   "depth_pilot",
   "repository",

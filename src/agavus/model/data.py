@@ -10,8 +10,8 @@ from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
+from agavus.corpus import db
 from agavus.corpus.anonymize import contains_personal_data
-from agavus.corpus.db import DB_NAME
 from agavus.corpus.records import TextSource
 
 ALLOWED_SOURCE = TextSource.STATUTE
@@ -27,7 +27,7 @@ class Split:
 
 
 def _texts(data_dir: Path, source: TextSource) -> tuple[str, ...]:
-  path = (data_dir / "processed" / DB_NAME).resolve()
+  path = db.path(data_dir).resolve()
   with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as conn:
     rows = conn.execute("SELECT text FROM texts WHERE source = ? ORDER BY id", (source.value,))
     return tuple(str(row[0]) for row in rows)

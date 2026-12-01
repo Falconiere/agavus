@@ -79,7 +79,18 @@ def _run_with_data_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, argv: li
 
 def test_label_empty_corpus(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
   assert _run_with_data_dir(monkeypatch, tmp_path, ["label"]) == 0
-  assert (tmp_path / "processed" / "corpus.db").exists()
+  assert (tmp_path / "store" / "agathe.db").exists()
+
+
+def test_migrate_store_copy_and_check(
+  tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+  expected_outputs = 2
+  monkeypatch.setattr(cli, "migrate_live_store", lambda _: {"texts": 2})
+  monkeypatch.setattr(cli, "check_live_store", lambda _: {"texts": 2})
+  assert _run_with_data_dir(monkeypatch, tmp_path, ["migrate-store", "copy"]) == 0
+  assert _run_with_data_dir(monkeypatch, tmp_path, ["migrate-store", "check"]) == 0
+  assert capsys.readouterr().out.count('"texts": 2') == expected_outputs
 
 
 def test_train_seeds_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

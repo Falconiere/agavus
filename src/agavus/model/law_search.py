@@ -6,6 +6,7 @@ row too, cited by the law's url with an empty article number. A query that names
 number ("Lei 8.078", "art. 49 da Lei nº 8.078") gets that law's article, or its ementa, first.
 """
 
+import hashlib
 import re
 import sqlite3
 import unicodedata
@@ -13,12 +14,19 @@ from collections.abc import Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from agavus.corpus.statutes import LAW_ALIASES, TOPICLESS_NAMES
-from agavus.model.planalto import PLANALTO_DIR
 from agavus.model.sft_rules import article_number, load_rule_sources
+from agavus.store.live import (
+  PLANALTO_SCHEMA,
+  initialize_planalto,
+  rebuild_planalto,
+)
+from agavus.store.live_paths import STORE_FILE, planalto_path
+from agavus.store.registry import connect as connect_store
 
-SEARCH_FILE = PLANALTO_DIR / "search.db"
+SEARCH_FILE = STORE_FILE
 STOP_WORDS = frozenset(
   {"de", "da", "do", "o", "a", "que", "e", "em", "um", "uma", "para", "com", "por", "no", "na"}
   | {"os", "as", "dos", "das"}
@@ -40,17 +48,7 @@ KIND_NAMES |= {"decreto-lei": "Decreto-Lei", "lei": "Lei"}
 LAW_SLACK = 4
 # An ementa row has no article number.
 EMENTA = ""
-SCHEMA = """
-CREATE TABLE articles (
-  id INTEGER PRIMARY KEY, origin_ref TEXT, url TEXT, name TEXT, number TEXT, text TEXT
-);
-CREATE INDEX articles_by_ref ON articles (origin_ref);
-CREATE INDEX articles_by_name ON articles (name, number);
-CREATE VIRTUAL TABLE search USING fts5 (
-  origin_ref UNINDEXED, url UNINDEXED, name, number, text,
-  content = 'articles', content_rowid = 'id', tokenize = 'unicode61 remove_diacritics 2'
-);
-"""
+SCHEMA = PLANALTO_SCHEMA
 
 
 @dataclass(frozen=True)
@@ -67,35 +65,96 @@ class Hit:
 
 
 def build_index(data_dir: Path) -> Path:
-  """Index every crawled Planalto article and ementa; rebuilt whole, replaced at once."""
+  """Replace only the Planalto component, preserving every other unified-store table."""
   cards, articles = load_rule_sources(data_dir)
   names = {card.url: card.name for card in cards}
   ementas = [(card.url, card.url, card.name, EMENTA, card.ementa) for card in cards if card.ementa]
-  path = data_dir / SEARCH_FILE
-  temporary = path.with_name(path.name + ".tmp")
-  path.parent.mkdir(parents=True, exist_ok=True)
-  temporary.unlink(missing_ok=True)
-  with closing(sqlite3.connect(temporary)) as connection, connection:
-    connection.executescript(SCHEMA)
-    connection.executemany(
-      "INSERT INTO articles (origin_ref, url, name, number, text) VALUES (?, ?, ?, ?, ?)",
-      (
-        (origin_ref, url, names.get(url, url), article_number(origin_ref, text), text)
-        for url, found in sorted(articles.items())
-        for origin_ref, text in found
-      ),
-    )
-    connection.executemany(
-      "INSERT INTO articles (origin_ref, url, name, number, text) VALUES (?, ?, ?, ?, ?)", ementas
-    )
-    connection.execute("INSERT INTO search (search) VALUES ('rebuild')")
-  temporary.replace(path)
+  path = planalto_path(data_dir)
+  with closing(connect_store(data_dir)):
+    pass
+  with closing(sqlite3.connect(path)) as connection:
+    initialize(connection)
+    with connection:
+      connection.execute("DELETE FROM articles")
+      connection.executemany(
+        "INSERT INTO articles (origin_ref, url, name, number, text) VALUES (?, ?, ?, ?, ?)",
+        (
+          (origin_ref, url, names.get(url, url), article_number(origin_ref, text), text)
+          for url, found in sorted(articles.items())
+          for origin_ref, text in found
+        ),
+      )
+      connection.executemany(
+        "INSERT INTO articles (origin_ref, url, name, number, text) VALUES (?, ?, ?, ?, ?)",
+        ementas,
+      )
+      rebuild(connection, commit=False)
   return path
+
+
+def initialize(connection: sqlite3.Connection) -> None:
+  """Apply the Planalto component schema to an open SQLite database."""
+  initialize_planalto(connection)
+
+
+def rebuild(connection: sqlite3.Connection, *, commit: bool = True) -> None:
+  """Rebuild the external-content FTS index from canonical article rows."""
+  rebuild_planalto(connection, commit=commit)
+
+
+def snapshot_index(source: Path, target: Path) -> Path:
+  """Write a Planalto-only evaluation snapshot without private unified tables."""
+  target.parent.mkdir(parents=True, exist_ok=True)
+  with TemporaryDirectory(dir=target.parent) as staging:
+    temporary = Path(staging) / target.name
+    with closing(sqlite3.connect(temporary, uri=True)) as connection:
+      initialize(connection)
+      uri = f"{source.resolve().as_uri()}?mode=ro"
+      connection.execute("ATTACH DATABASE ? AS live", (uri,))
+      with connection:
+        connection.execute("INSERT INTO articles SELECT * FROM live.articles")
+        rebuild(connection, commit=False)
+      connection.execute("DETACH DATABASE live")
+    temporary.replace(target)
+  return target
+
+
+def index_fingerprint(db: Path) -> str:
+  """Stable digest of Planalto rows only, independent of other unified-store writes."""
+  digest = hashlib.sha256()
+  with closing(_connect(db)) as connection:
+    for row in connection.execute(
+      "SELECT id,origin_ref,url,name,number,text FROM articles ORDER BY id"
+    ):
+      digest.update(_json_row(row))
+  return digest.hexdigest()
+
+
+def _json_row(row: Sequence[object]) -> bytes:
+  """Length-delimited SQLite row bytes for a stable local fingerprint."""
+  return b"".join(
+    str(len(raw)).encode() + b":" + raw
+    for raw in (str(value).encode("utf-8") if value is not None else b"" for value in row)
+  )
 
 
 def _connect(db: Path) -> sqlite3.Connection:
   """Read-only, so a missing index raises instead of becoming an empty file."""
   return sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True)
+
+
+def has_index(db: Path) -> bool:
+  """Whether a database contains the Planalto article and FTS components."""
+  if not db.is_file():
+    return False
+  with closing(_connect(db)) as connection:
+    names = {
+      str(row[0])
+      for row in connection.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('articles','search')"
+      )
+    }
+  return names == {"articles", "search"}
 
 
 def index_counts(db: Path) -> tuple[int, int]:

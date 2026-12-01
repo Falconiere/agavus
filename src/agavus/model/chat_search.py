@@ -9,10 +9,10 @@ shows text to the reader.
 
 from pathlib import Path
 
-from agavus.corpus.db import DB_NAME
+from agavus.corpus import db as corpus_db
 from agavus.corpus.statutes import STATUTES
 from agavus.corpus.storage import CorpusStorage
-from agavus.model.law_search import Hit, search, unique_hits
+from agavus.model.law_search import Hit, has_index, search, unique_hits
 from agavus.model.passages import LMP, MEASURE, Extractor, definition_subject, overview_law
 from agavus.model.planalto import PLANALTO_DIR, SITE
 from agavus.model.reranker import load_reranker
@@ -105,10 +105,13 @@ class ChatSearch:
 def load_extractor(data_dir: Path, db: Path) -> Extractor | None:
   """Quoted answers when the reranker is installed: domain statutes from the corpus (if any)
   by E5 meaning, the rest of Planalto from `db`."""
+  if not has_index(db):
+    return None
   reranker = load_reranker(data_dir)
   if reranker is None:
     return None
-  has_corpus = (data_dir / "processed" / DB_NAME).is_file()
+  path = corpus_db.path(data_dir)
+  has_corpus = path.is_file()
   storage = CorpusStorage(data_dir) if has_corpus else None
   finder = ChatSearch(data_dir, db, storage, load_encoder(data_dir))
   return Extractor(finder, reranker)

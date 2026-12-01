@@ -1,8 +1,12 @@
 """BM25 search over synthetic Planalto-like articles: ranking, names, laws named by number."""
 
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
+from agavus.corpus import db as corpus_db
+from agavus.corpus.httpfixtures import sample_case
 from agavus.model.federal import PUBLIC_DOMAIN
 from agavus.model.law_search import (
   EMENTA,
@@ -18,6 +22,7 @@ from agavus.model.law_search import (
   search,
 )
 from agavus.model.planalto import PLANALTO_DIR, SITE
+from agavus.store import registry
 
 LAW = SITE + "leis/l99999.htm"
 OTHER = SITE + "leis/l88888.htm"
@@ -54,6 +59,10 @@ def synthetic_index(data_dir: Path) -> Path:
 
 
 def test_index_names_laws_and_rebuilds_in_place(tmp_path: Path) -> None:
+  with closing(registry.connect(tmp_path)) as connection, connection:
+    connection.execute("INSERT INTO models (id,name) VALUES ('model-1','Modelo')")
+  with closing(corpus_db.connect(tmp_path)) as connection:
+    corpus_db.insert_case(connection, sample_case("case-1"))
   db = synthetic_index(tmp_path)
   assert db == tmp_path / SEARCH_FILE
   assert index_counts(db) == (5, 2)
@@ -65,6 +74,9 @@ def test_index_names_laws_and_rebuilds_in_place(tmp_path: Path) -> None:
   # Only LAW has a card, so only LAW has an ementa row, cited by its url.
   assert article(db, LAW) == Hit(LAW, NAME, EMENTA, "Cria medidas fictícias.")
   assert article(db, OTHER) is None
+  with closing(sqlite3.connect(db)) as connection:
+    assert connection.execute("SELECT count(*) FROM cases").fetchone()[0] == 1
+    assert connection.execute("SELECT name FROM models").fetchone()[0] == "Modelo"
 
 
 def test_search_ranks_the_matching_article_first_without_accents(tmp_path: Path) -> None:

@@ -8,6 +8,7 @@ Raw payloads stay as immutable files — this db is a rebuildable cache.
 import json
 import sqlite3
 from collections.abc import Sequence
+from contextlib import closing
 from dataclasses import asdict
 from datetime import date, datetime
 from enum import Enum
@@ -17,7 +18,6 @@ from typing import TypedDict
 import numpy as np
 from numpy.typing import NDArray
 
-from agavus.corpus.jsonutil import as_int
 from agavus.corpus.records import (
   CaseRecord,
   LabelSource,
@@ -27,9 +27,12 @@ from agavus.corpus.records import (
   text_from_dict,
 )
 from agavus.corpus.statutes import popular_name
+from agavus.store.live_paths import corpus_path
+from agavus.store.registry import SCHEMA_VERSION as STORE_SCHEMA_VERSION
+from agavus.store.registry import connect as connect_store
 from agavus.taxonomy.labeling import LabelDecision
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = STORE_SCHEMA_VERSION
 DB_NAME = "corpus.db"
 
 _SCHEMA = """
@@ -81,20 +84,32 @@ def json_default(value: object) -> str:
   raise TypeError(f"not JSON serializable: {type(value)!r}")
 
 
-def connect(root: Path) -> sqlite3.Connection:
-  """Open (creating if needed) the corpus database with schema applied."""
-  path = root / "processed" / DB_NAME
+def initialize(conn: sqlite3.Connection) -> None:
+  """Apply the corpus component schema to an open SQLite database."""
+  conn.executescript(_SCHEMA)
+  _migrate_fts(conn)
+
+
+def connect_path(path: Path) -> sqlite3.Connection:
+  """Open an explicit corpus database, used by isolated evaluation snapshots."""
   path.parent.mkdir(parents=True, exist_ok=True)
   conn = sqlite3.connect(path)
   conn.row_factory = sqlite3.Row
-  raw: object = conn.execute("PRAGMA user_version").fetchone()[0]
-  version = as_int(raw)
-  if version != SCHEMA_VERSION:
-    _ = conn.execute("PRAGMA journal_mode=WAL")
-    _ = conn.executescript(_SCHEMA)
-    _migrate_fts(conn)
-    _ = conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+  initialize(conn)
   return conn
+
+
+def path(root: Path) -> Path:
+  """Path of the live corpus component, guarded against an unmigrated legacy store."""
+  return corpus_path(root)
+
+
+def connect(root: Path) -> sqlite3.Connection:
+  """Open the corpus component in the unified store with its schema applied."""
+  target = path(root)
+  with closing(connect_store(root)):
+    pass
+  return connect_path(target)
 
 
 def _migrate_fts(conn: sqlite3.Connection) -> None:
@@ -196,7 +211,7 @@ def search_fts(
   return [(str(row["doc_id"]), float(row["score"])) for row in rows]
 
 
-def rebuild_fts(conn: sqlite3.Connection) -> int:
+def rebuild_fts(conn: sqlite3.Connection, *, commit: bool = True) -> int:
   """Rebuild the FTS index from the texts table (idempotent maintenance)."""
   conn.execute("DELETE FROM texts_fts")
   rows = conn.execute("SELECT id, origin_ref, text FROM texts").fetchall()
@@ -212,7 +227,8 @@ def rebuild_fts(conn: sqlite3.Connection) -> int:
       for row in rows
     ],
   )
-  conn.commit()
+  if commit:
+    conn.commit()
   return len(rows)
 
 

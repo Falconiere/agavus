@@ -100,6 +100,9 @@ anonymized (re-identification risk). Split:
 - Deterministic IDs deduplicate repeated source/reference keys. Preserve private raw
   evidence and manifests where reproducibility matters.
 - The staged-data guard rejects files under `data/`.
+- The local unified database at `data/store/agathe.db` holds the live corpus, search index,
+  active dialogue journals and evaluation registry. Migrate existing stores with parity
+  checks before retiring their old files. Frozen evidence and public exports stay separate.
 
 ## 6. Model stack
 

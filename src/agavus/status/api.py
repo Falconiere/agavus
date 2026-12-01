@@ -15,6 +15,7 @@ from agavus.config.settings import Settings
 from agavus.status import collect
 from agavus.status.depth_pilot import activity, dialogue_progress, pilot, training
 from agavus.status.page import PAGE
+from agavus.status.progress import pipeline
 
 ROOT = Path(__file__).resolve().parents[3]
 JSON_TYPE = "application/json; charset=utf-8"
@@ -59,6 +60,7 @@ def _fluency_panels(fluency: Path | None) -> dict[str, object]:
 def payload(sources: Sources, *, fast_only: bool) -> dict[str, object]:
   """The status document; `fast_only` skips the slow GPU and box collectors (slow=None)."""
   fast = {
+    "pipeline": pipeline(sources.data_dir),
     "depth_pilot": pilot(sources.data_dir) | {"activity": activity(sources.data_dir)},
     "fluency_training": training(sources.data_dir)
     | {"dialogue_progress": dialogue_progress(sources.data_dir)},

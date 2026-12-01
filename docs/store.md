@@ -4,16 +4,22 @@
 eval registry and run records; **Agathe** is the umbrella assistant brand (general
 pt-BR conversation + the legal extractive mode as capabilities of one assistant).
 Code lives in this repo (`src/agavus/store/`); the store file is
-`<data_dir>/store/agathe.db` (gitignored, rebuildable — never in git, like the corpus).
+`<data_dir>/store/agathe.db` (private and gitignored).
 
-## Import/attach invariant (Jev import_attach 0.85 vs migrate 0.01)
+## Live data and imported artifacts
 
-The store **imports/indexes external artifacts read-only**. It never writes to the
-agavus corpus layer (`corpus.db`, `search.db`, raw payloads, bundles, run records) nor
-to the source workspaces it imports from. agavus remains source of truth for its
-corpus; the legal mode keeps being served by `agavus.server` once its SHA-256 serving
-blocker clears. Migrating the corpus into this store is forbidden: it would re-hash
-training inputs and deepen the blocker.
+The owner approved moving the live corpus, Planalto search index and active dialogue
+journals into the local unified store on 2026-12-01. The unified database is private
+and becomes authoritative for those records after verified cutover. Back it up as
+live data. Public releases still stage their standalone model artifact from public inputs.
+The store reads the separate fluency workspace, raw captures and frozen experiment
+artifacts without modifying them. Those artifacts retain their recorded hashes.
+
+For an existing local data directory, run `uv run agavus migrate-store copy` and
+`uv run agavus migrate-store check` while ingestion and other writers are idle.
+Verify the application reads the new store before removing the two live source
+files. The dialogue journal migration verifies each key and value within its original
+namespace. [Dialogue journal cutover](store-journals.md)
 
 ## Lineage policy
 
@@ -53,6 +59,15 @@ transcripts and scores are upserted (runs are inserted once), round-1 gate math 
 recomputed, and summary verdicts and the exported decision
 subjects are rebuilt (above), so a re-run is idempotent even after rewording. Re-run
 anytime. Stdlib only — no lab/product imports.
+
+Pilot distillation reports are indexed separately with
+`agavus.store.distillation.index_report(data_dir, report)`. The importer reads the
+self-contained JSON report without modifying it, validates its content-hash `run_id`,
+and atomically records every accepted and filtered row in `distillation_rows`, linked
+to its `runs` entry. Re-importing an unchanged report is a no-op; conflicting IDs fail
+without partial rows. `index_student(data_dir, report, checkpoint)` then records each
+immutable trained checkpoint by weights SHA-256 and links it through `run_models`;
+multiple distinct students may share one report run.
 
 ## Phases
 
