@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from agavus.taxonomy.areas import FAMILIA, MARIA_DA_PENHA
 
-RULES_VERSION = "rules-v2"
+RULES_VERSION = "rules-v3"
 
 
 @dataclass(frozen=True)
@@ -45,12 +45,34 @@ RULES: tuple[Rule, ...] = (
     area=MARIA_DA_PENHA.code,
   ),
   Rule(
+    id="R-19",
+    conditions=("pedido_medida_protetiva",),
+    conclusion_ref="Lei 11.340/2006, art. 19",
+    conclusion=(
+      "As medidas protetivas de urgência poderão ser concedidas pelo juiz, "
+      "a requerimento do Ministério Público ou a pedido da ofendida "
+      "(art. 19, Lei 11.340/2006)."
+    ),
+    area=MARIA_DA_PENHA.code,
+  ),
+  Rule(
     id="R-AP",
     conditions=("campanha_desqualificacao", "obstaculo_convivencia"),
     conclusion_ref="Lei 12.318/2010, art. 2",
     conclusion=(
       "A desqualificação da conduta do genitor aliada ao obstáculo à convivência "
       "caracteriza indício de ato de alienação parental (art. 2º, Lei 12.318/2010)."
+    ),
+    area=FAMILIA.code,
+  ),
+  Rule(
+    id="R-1699",
+    conditions=("revisao_alimentos", "alimentos_fixados", "mudanca_financeira"),
+    conclusion_ref="Lei 10.406/2002, art. 1.699",
+    conclusion=(
+      "Se, fixados os alimentos, sobrevier mudança financeira de quem os supre "
+      "ou recebe, o interessado poderá reclamar ao juiz exoneração, redução ou "
+      "majoração do encargo (art. 1.699, Código Civil)."
     ),
     area=FAMILIA.code,
   ),

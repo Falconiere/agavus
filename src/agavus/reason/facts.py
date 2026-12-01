@@ -48,8 +48,46 @@ FACT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
       re.IGNORECASE,
     ),
   ),
+  (
+    "pedido_medida_protetiva",
+    re.compile(
+      r"(?:quero|preciso|venho)?\s*(?:pedir|solicitar|requerer)\s+"
+      r"(?:uma\s+)?medida protetiva",
+      re.IGNORECASE,
+    ),
+  ),
+  (
+    "revisao_alimentos",
+    re.compile(
+      r"(?:rever|revisar|revisão|reajustar|reduzir|majorar)\s+(?:os\s+)?"
+      r"(?:alimentos|pensão)|(?:revisão|reajuste)\s+(?:dos\s+)?(?:alimentos|pensão)",
+      re.IGNORECASE,
+    ),
+  ),
+  (
+    "alimentos_fixados",
+    re.compile(
+      r"(?:alimentos|pensão)(?:\s+\w+){0,5}\s+(?:já\s+)?"
+      r"(?:fixad[oa]s?|estabelecid[oa]s?)|(?:já\s+)?(?:fixad[oa]s?|estabelecid[oa]s?)"
+      r"(?:\s+\w+){0,5}\s+(?:alimentos|pensão)",
+      re.IGNORECASE,
+    ),
+  ),
+  (
+    "mudanca_financeira",
+    re.compile(
+      r"mudança(?:\s+na)?\s+(?:situação\s+)?financeira|perdi\s+(?:o\s+)?emprego|"
+      r"(?:renda|salário)\s+(?:mudou|diminuiu|aumentou)|desempreg",
+      re.IGNORECASE,
+    ),
+  ),
 )
-NEG_PREFIX = re.compile(r"(?:não|nunca|jamais)\s+$", re.IGNORECASE)
+CLAUSE_BREAK = re.compile(r"[.;!?]|\b(?:mas|porém|contudo)\b", re.IGNORECASE)
+NEGATED = re.compile(r"\b(?:não|nunca|jamais)\s*$", re.IGNORECASE)
+NEGATED_FIXED = re.compile(
+  r"\b(?:não|nunca|jamais)\s+(?:fixad[oa]s?|estabelecid[oa]s?)", re.IGNORECASE
+)
+HYPOTHETICAL = re.compile(r"\b(?:se|caso|suponha|hipoteticamente)\b", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -63,9 +101,20 @@ class Fact:
 
 def extract_facts(query: str) -> tuple[Fact, ...]:
   """Facts present in the query, each with its grounding span."""
-  facts: list[Fact] = []
+  facts = []
   for field, pattern in FACT_PATTERNS:
-    match = pattern.search(query)
-    if match and not NEG_PREFIX.search(query[: match.start()]):
-      facts.append(Fact(field=field, value=True, span=match.group(0)))
+    matches = tuple(pattern.finditer(query))
+    grounded = [
+      match for match in matches if not _qualified(field, query, match.start(), match.group(0))
+    ]
+    if grounded and len(grounded) == len(matches):
+      facts.append(Fact(field=field, value=True, span=grounded[0].group(0)))
   return tuple(facts)
+
+
+def _qualified(field: str, query: str, start: int, span: str) -> bool:
+  """Whether a mention is negated or hypothetical within its own clause."""
+  clause_start = max((match.end() for match in CLAUSE_BREAK.finditer(query[:start])), default=0)
+  prefix = query[clause_start:start]
+  fixed_negative = field == "alimentos_fixados" and NEGATED_FIXED.search(span)
+  return bool(NEGATED.search(prefix) or fixed_negative or HYPOTHETICAL.search(prefix))
