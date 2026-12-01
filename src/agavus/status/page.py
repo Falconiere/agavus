@@ -198,7 +198,7 @@ const RENDER = {
       const full = c.native_rows > 0 && c.native_scored === c.native_rows;
       const cover = `${c.native_scored}/${c.native_rows}${full ? "" : " MISSING"}`;
       return [c.blind, c.name || c.model_id, two(c.judge_mean), two(c.judge_culture),
-        c.gate ? [c.gate + (c.gate_source === "native" ? "" : " · judge"), ""] : null,
+        c.gate ? [c.gate + (c.gate_source === "native" ? "" : ` · ${c.gate_source}`), ""] : null,
         [cover, full ? "ok" : "alert"],
         c.native_verdict ? ["yes", "ok"] : ["NONE", "alert"]];
     })));

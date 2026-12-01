@@ -13,6 +13,7 @@ REGISTRY = {
   "models": [
     {"id": "M1", "blind": "A", "name": "alpha"},
     {"id": "M2", "blind": "B", "name": "beta"},
+    {"id": "M3", "blind": "Z", "name": "zeta"},
   ],
   "runs": {"phase1-H": ["M1"]},
   "round2": [
@@ -36,6 +37,8 @@ REGISTRY = {
       "authority": "Claude Opus 5.5 high double-pass judge (cross-check; native authoritative)",
       "decided_at": "2026-11-30",
     },
+    # Neither owner nor judge: the gate source must be read, not assumed.
+    {"model": "M3", "gate": "G0", "authority": "committee ruling", "decided_at": "2026-12-01"},
   ],
 }
 JUDGE = [
@@ -105,6 +108,7 @@ def test_candidates_join_registry_judge_and_native_scores(tmp_path: Path) -> Non
     collect.Candidate("A", "M1", "alpha", 2.71, 2.12, "G1+G2", 2, 3, True, "native"),
     collect.Candidate("B", "M2", "beta", None, None, "G2", 1, 2, False, "judge"),
     collect.Candidate("C", "", "gamma", 3.29, 2.88, "", 0, 0, False, ""),
+    collect.Candidate("Z", "M3", "zeta", None, None, "G0", 0, 0, False, "other"),
   )
 
 

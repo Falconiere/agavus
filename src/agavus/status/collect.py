@@ -25,6 +25,8 @@ STORE_TABLES = (
 # Owner-native summaries start with "user". Testing for the substring "native" instead misreads
 # the judge cross-check, whose authority reads "... (cross-check; native authoritative)".
 USER_AUTHORITY = "user"
+# The judge cross-check authority names itself; used to label a gate's source.
+JUDGE_AUTHORITY = "judge"
 # A probe verdict only counts when it ran under the corrected metric; earlier ones are void.
 CURRENT_METRIC = "autojunk=false"
 OPEN_ITEM = "- [ ]"
@@ -351,6 +353,15 @@ def _candidate(
     entry for entry in own if _text(entry.get("authority")).lower().startswith(USER_AUTHORITY)
   ]
   decisive: dict[str, object] = (native or own)[-1] if own else {}
+  authority = _text(decisive.get("authority")).lower()
+  # Read the source from the decisive authority instead of assuming "judge": a gate is only as
+  # trustworthy as whoever produced it, and a third authority must not be relabelled.
+  if authority.startswith(USER_AUTHORITY):
+    source = "native"
+  elif JUDGE_AUTHORITY in authority:
+    source = "judge"
+  else:
+    source = "other"
   scored, rows = tally.get(blind, (0, 0))
   return Candidate(
     blind=blind,
@@ -362,7 +373,7 @@ def _candidate(
     native_scored=scored,
     native_rows=rows,
     native_verdict=bool(native),
-    gate_source="native" if native else ("judge" if own else ""),
+    gate_source=source if own else "",
   )
 
 
