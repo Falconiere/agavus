@@ -33,8 +33,8 @@ class Settings:
   # Lab teacher for Agathe's chat tuning (docs/llm-lab.md §9.5); never shown in repr.
   maritaca_api_key: str = field(default="", repr=False)
   # pt-BR fluency workspace (docs/llm-lab.md §1 addendum). It lives outside this repo and its
-  # path is machine-specific, so it stays unset unless `.env` names it; the status dashboard
-  # reports its panels as unavailable when it is None.
+  # path is machine-specific, so it stays unset unless `.env` names it. `agavus.gpu` reads its
+  # training data from here unless `--data` is given.
   fluency_dir: Path | None = None
 
 
