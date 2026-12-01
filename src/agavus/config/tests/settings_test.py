@@ -46,3 +46,15 @@ def test_data_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
   assert loaded.data_dir == Path("/tmp/corpus")
   assert loaded.data_start == date(2021, 6, 1)
   assert loaded.datajud_api_key == "custom-key"
+
+
+def test_fluency_dir_is_unset_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+  monkeypatch.delenv(settings.FLUENCY_DIR_ENV_VAR, raising=False)
+  assert settings.load_settings().fluency_dir is None
+
+
+def test_fluency_dir_from_env_and_blank(monkeypatch: pytest.MonkeyPatch) -> None:
+  monkeypatch.setenv(settings.FLUENCY_DIR_ENV_VAR, "/tmp/ptbr-fluency")
+  assert settings.load_settings().fluency_dir == Path("/tmp/ptbr-fluency")
+  monkeypatch.setenv(settings.FLUENCY_DIR_ENV_VAR, "   ")
+  assert settings.load_settings().fluency_dir is None
