@@ -69,8 +69,9 @@ session (findings and dispositions in `ptbr-fluency/phase0/RUNLOG.md`):
   overlap. The probes now run with `autojunk=False` behind a startup self-test, flag only a
   span of ≥60 characters covering ≥85% of the shorter string **and** absent from the prompt (a
   14-character phone-number reference supplied by the dialogue itself used to score 1.0), and
-  write timestamped per-case detail with the probe's own sha256. The corrected rule is
-  **pending owner approval**; verdicts under it are provisional. The replacement run probes all
+  write timestamped per-case detail with the probe's own sha256. The corrected rule was
+  **approved by the owner on 2026-11-30**, so verdicts under it are no longer provisional. The
+  replacement run probes all
   70 authored dialogues and all 24 DPO targets exhaustively plus 150 seeded GigaVerbo rows,
   rather than 30 sampled rows. Interim result at 181/244 cases: **MEMORIZATION_RISK** — 9 of the
   70 authored dialogues were reproduced verbatim (spans 121–432 characters) plus one GigaVerbo
@@ -81,6 +82,42 @@ session (findings and dispositions in `ptbr-fluency/phase0/RUNLOG.md`):
 The local [status dashboard](status.md) shows these candidates and every probe log, treating a
 probe as current only when its recorded rule contains `autojunk=False`; older probes show as
 `void`.
+
+### Base change: Gemma 4 (owner decision 2026-11-30)
+
+Gemma 4 shipped 2026-04-02 with a 12B added in June 2026, and was never in the Phase 0 ladder.
+It is Apache-2.0 and ungated as `google/gemma-4-12B-it`, unlike the `gemma`-terms mirror the
+Gemma 3 path depends on. The owner directed the switch; the measurement below is what makes it
+evidence rather than assumption. Gemma 3 remains the historical baseline (blinds D and K) and
+the base of `sft-v2`.
+
+Both new candidates were generated on one machine in one session by importing the frozen harness
+verbatim and rebinding only its model and output paths — plus, for J alone, the suppression
+processor described below — so temperature, top-p, the 600-token budget, seed and transcript
+format are unchanged. The harness's existing `enable_thinking=False` keeps Gemma 4's English
+`<|channel>thought` trace out of the reply; in a 160-token smoke test without it, the trace
+consumed the whole budget and produced no answer.
+
+| Comparison | Judge mean | Culture | Note |
+| --- | --- | --- | --- |
+| J Gemma-4-12B-it vs K Gemma-3-12B-it | 2.93 → **3.29** (+0.36) | 2.25 → **3.50** (+1.25) | CULT+HALL 5–6 → 2; C5 invented Fla-Flu 1→3, C7 missed slang 1→4 |
+| K vs D, same Gemma 3 build, different Mac | 2.71 → 2.93 (+0.21) | 2.12 → 2.25 (+0.12) | the machine effect: ~0.2 of a cross-machine delta is noise |
+
+Two lessons are recorded with the numbers:
+
+- **mlx_lm ignores `generation_config`.** Gemma 4 ships `suppress_tokens: [258883, 258882]`,
+  which decode to `<audio|>` and `<image|>`; without them the first J run leaked those tokens
+  into 3 of 14 transcripts. The unquantized bf16 build leaked identically, so this was a runtime
+  defect, not quantization. Enforcing the list through `logits_processors` — which mlx_lm calls
+  as `processor(tokens, logits)` with logits shaped `(1, vocab)`, so ellipsis indexing is
+  required — gave 0 leaks in 14. The unsuppressed run is archived rather than deleted, and
+  scored 3.25 / 3.38.
+- **J's ORT flags (8 of 14, both passes) are unattributed and deliberately left open.** They did
+  not change with the leak fix. For scale, the untuned MLX bases score C 8, F 7–8, D 4–5 and
+  K 4–5; the tuned candidates score G 1–2 and H 3 but I 5–7, and G and H were generated on the
+  GPU runtime that §1 already calls a confound — so no claim is made that tuning removes it, and
+  none is made about quantization either: the q4-vs-bf16 diagnostic covered only 3 items at 500
+  characters each. Its logs are kept at `ptbr-fluency/phase1/logs/diag-*.log`.
 
 ## 2. Isolation rules
 
