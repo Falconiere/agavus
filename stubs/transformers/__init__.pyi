@@ -68,6 +68,10 @@ class TrainingArguments:
   per_device_eval_batch_size: int = 8
   gradient_accumulation_steps: int = 1
   activation_checkpointing: bool = False
+  eval_on_start: bool = False
+  load_best_model_at_end: bool = False
+  metric_for_best_model: str | None = None
+  greater_is_better: bool | None = None
   bf16: bool = False
   logging_steps: float = 500
   eval_strategy: str = "no"

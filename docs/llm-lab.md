@@ -210,17 +210,20 @@ Allowlist, not denylist: loaders select `source = statute` or `source = djen` ex
 
 **Decision 2026-12-01 (project owner):** the owner's own family-law and Maria da Penha case may
 make Agathe smarter after redaction. `uv run python -m agavus.model.case` reads only court and
-procedure notes and case law (`tipo: processo` and `jurisprudencia`). Strategy, analyses,
-petitions, emails, transcripts, clinical, financial and co-parenting notes are never read.
+procedure notes, case law, emails and co-parenting documents. Strategy, analyses, petitions,
+transcripts, clinical and financial notes are never read.
 `prepare` maps every person note to a role placeholder ([GENITOR], [JUÍZA]…) and replaces case
 numbers, bar numbers, ID numbers, addresses, phones, emails, links and bank data. `detect` finds
 people without a note through a model on the owner's own machine, so names never reach an
 external provider. A chunk that still holds a known name part or identifier is dropped.
-`situations` asks Qwen, Grok and Muse Spark 1.3 for generic situations with lay questions from
-both sides (always the protected person's in Maria da Penha matters); the other two must approve
+`situations` asks Qwen, Grok, Muse Spark 1.3 and Codex for generic situations with lay questions from
+both sides (always the protected person's in Maria da Penha matters); the other three must approve
 every situation as realistic, neutral, non-identifying, answerable by the cited law and in the
 right area. Notes split into exam and training by hash, never both. The role map, chunks and
-situations live under the gitignored `data/lab/case/`; this repository holds no name. M ceiling
+situations live under the gitignored `data/lab/case/`; this repository holds no name. `index`
+embeds the redacted chunks into the unified store's research index as kind `case`, which only an
+explicit `--kind case` lookup reads; answers built for training retrieve statutes and case
+passages from it. M ceiling
 preserved: nothing from the owner's side is trained on, and every adapter must keep its answers
 for the protected person.
 

@@ -13,15 +13,18 @@ import argparse
 import json
 import os
 import random
+import shutil
 import time
 from pathlib import Path
 
 import torch
 from datasets import Dataset
-from peft import LoraConfig
+from peft import LoraConfig, set_peft_model_state_dict
+from safetensors.torch import load_file
 from transformers import (
   AutoTokenizer,
   BitsAndBytesConfig,
+  PreTrainedTokenizerBase,
   TrainerCallback,
   TrainerControl,
   TrainerState,
@@ -140,6 +143,7 @@ def options() -> argparse.Namespace:
   parser.add_argument("--rank", type=int, default=32)
   parser.add_argument("--seq", type=int, default=2048)
   parser.add_argument("--eval-every", type=int, default=100)
+  parser.add_argument("--init-adapter", type=Path, help="continue from this LoRA adapter")
   return parser.parse_args()
 
 
@@ -170,6 +174,10 @@ def config(args: argparse.Namespace) -> SFTConfig:
     logging_steps=5,
     eval_strategy="steps",
     eval_steps=args.eval_every,
+    eval_on_start=args.init_adapter is not None,  # the starting point's validation loss
+    load_best_model_at_end=True,
+    metric_for_best_model="eval_loss",
+    greater_is_better=False,
     save_steps=args.eval_every,
     save_total_limit=2,
     optim="adamw_8bit" if quantized else "adamw_torch",
@@ -179,6 +187,39 @@ def config(args: argparse.Namespace) -> SFTConfig:
     seed=0,
     model_init_kwargs=load,
   )
+
+
+def start_from(model: object, adapter: Path) -> None:
+  """Load a finished adapter's LoRA weights into the fresh one (same rank and targets)."""
+  state = load_file(str(adapter / "adapter_model.safetensors"))
+  result = set_peft_model_state_dict(model, state)
+  unexpected = getattr(result, "unexpected_keys", [])
+  if unexpected:
+    raise ValueError(f"starting adapter does not match: {len(unexpected)} unexpected weights")
+  print(f"STARTED_FROM {adapter}", flush=True)
+
+
+def starting_loss(history: list[Row]) -> float | None:
+  """Validation loss measured before the first step (eval_on_start), if any."""
+  first = next((row for row in history if row.get("validation_loss") is not None), None)
+  return number(first.get("validation_loss")) if first and first.get("step") == 0 else None
+
+
+def save_best(
+  trainer: SFTTrainer,
+  tokenizer: PreTrainedTokenizerBase,
+  args: argparse.Namespace,
+  start: float | None,
+  final: float | None,
+) -> None:
+  """Save the best checkpoint; keep the starting adapter when continuing did not beat it."""
+  target = args.out / "adapter"
+  if args.init_adapter is not None and start is not None and final is not None and final >= start:
+    shutil.copytree(args.init_adapter, target, dirs_exist_ok=True)
+    print(f"KEPT_STARTING_ADAPTER validation {final:.4f} >= {start:.4f}", flush=True)
+    return
+  trainer.save_model(str(target))
+  tokenizer.save_pretrained(str(target))
 
 
 def main() -> None:
@@ -208,12 +249,14 @@ def main() -> None:
     callbacks=[progress],
   )
   checkpoints = sorted(args.out.glob("checkpoint-*"), key=lambda path: int(path.name[11:]))
+  if args.init_adapter is not None and not checkpoints:
+    start_from(trainer.model, args.init_adapter)
   try:
     trainer.train(resume_from_checkpoint=str(checkpoints[-1]) if checkpoints else None)
     progress.publish(trainer.state, "evaluating")
-    progress.last["validation_loss"] = number(trainer.evaluate().get("eval_loss"))
-    trainer.save_model(str(args.out / "adapter"))
-    tokenizer.save_pretrained(str(args.out / "adapter"))
+    final = number(trainer.evaluate().get("eval_loss"))
+    progress.last["validation_loss"] = final
+    save_best(trainer, tokenizer, args, starting_loss(progress.history), final)
   except BaseException:
     progress.publish(trainer.state, "failed")
     raise

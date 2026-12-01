@@ -5,14 +5,19 @@ Everything is written under `<data_dir>/lab/case/` (gitignored); nothing is sent
 
 import argparse
 import json
+import sqlite3
 import sys
 from collections.abc import Sequence
+from contextlib import closing
 from dataclasses import asdict
+from itertools import batched
 from pathlib import Path
 
 from agavus.config.settings import load_settings
 from agavus.model.case import names, redact, roles, situations, sources
 from agavus.model.dialogues.review_batch import call
+from agavus.retrieve import research
+from agavus.retrieve.encoder import load_encoder
 
 FOLDER = Path("lab/case")
 MIN_CHUNK = 800  # characters; shorter chunks are mostly headers and link lists
@@ -74,9 +79,39 @@ def generate(out: Path, limit: int) -> int:
   return 0
 
 
+CREDIT = "Processo privado do proprietário, redigido (nomes e identificadores substituídos)"
+
+
+def passages(rows: list[dict[str, str]]) -> list[research.Passage]:
+  """Research-index passages: hashed note and chunk ids as origin, never a file name."""
+  return [
+    research.Passage(
+      kind="case", origin=f"caso:{row['note']}#{row['id']}", text=row["text"], credit=CREDIT
+    )
+    for row in rows
+  ]
+
+
+def index(data: Path, out: Path) -> int:
+  """Embed the redacted chunks into the unified store's research index (kind `case`)."""
+  encoder = load_encoder(data)
+  if encoder is None:
+    print("Local multilingual encoder unavailable", file=sys.stderr)
+    return 1
+  rows = [json.loads(line) for line in (out / "chunks.jsonl").open(encoding="utf-8")]
+  path = (data / "store/agathe.db").resolve()
+  with closing(sqlite3.connect(f"{path.as_uri()}?mode=rw", uri=True, timeout=60)) as db:
+    research.prepare(db)
+    for number, batch in enumerate(batched(passages(rows), 32), 1):
+      research.put(db, encoder, list(batch))
+      print(f"\rindexed {min(number * 32, len(rows))}/{len(rows)} chunks", end="", flush=True)
+  print('\nSearch: uv run python -m agavus.retrieve.research --kind case "…"')
+  return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
   parser = argparse.ArgumentParser(prog="python -m agavus.model.case", description=__doc__)
-  parser.add_argument("command", choices=["prepare", "detect", "situations"])
+  parser.add_argument("command", choices=["prepare", "detect", "situations", "index"])
   parser.add_argument("--url", default="http://127.0.0.1:8085/v1", help="local model server")
   parser.add_argument("--model", default="", help="model id served there (detect)")
   parser.add_argument("--limit", type=int, default=30, help="chunks to process (situations)")
@@ -90,6 +125,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     return detect(out, args.url, args.model)
   if args.command == "situations":
     return generate(out, args.limit)
+  if args.command == "index":
+    return index(settings.data_dir, out)
   return prepare(settings.case_dir, out)
 
 

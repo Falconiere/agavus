@@ -6,7 +6,7 @@ from typing import cast
 
 from transformers import TrainerState
 
-from agavus.gpu.sft import VALID_ROWS, Progress, readable, split
+from agavus.gpu.sft import VALID_ROWS, Progress, readable, split, starting_loss
 
 ROWS = 250
 STEP, TOTAL, LOSS, VALIDATION = 10, 100, 1.5, 1.4
@@ -68,3 +68,12 @@ def test_string_metrics_are_stored_as_numbers(tmp_path: Path) -> None:
   progress = Progress(tmp_path / "progress.json", "run-1")
   progress.record(STEP, {"eval_loss": "1.4", "loss": "n/a"})
   assert progress.last["validation_loss"] == VALIDATION and "loss" not in progress.last
+
+
+def test_starting_loss_is_the_step_zero_validation() -> None:
+  history: list[dict[str, object]] = [
+    {"step": 0, "loss": None, "validation_loss": VALIDATION},
+    {"step": 100, "loss": None, "validation_loss": LOSS},
+  ]
+  assert starting_loss(history) == VALIDATION
+  assert starting_loss(history[1:]) is None

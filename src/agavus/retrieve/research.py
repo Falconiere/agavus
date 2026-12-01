@@ -18,7 +18,8 @@ from agavus.corpus.anonymize import contains_personal_data
 from agavus.retrieve.encoder import MODEL_VERSION, Encoder, OnnxEncoder, load_encoder
 
 PUBLIC = ("statute", "publication")
-KINDS = (*PUBLIC, "reference", "validation", "example", "asr-review")
+# "case": the owner's redacted private case (agavus.model.case); only read when asked for.
+KINDS = (*PUBLIC, "reference", "validation", "example", "asr-review", "case")
 
 
 @dataclass(frozen=True)

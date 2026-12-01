@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from agavus.model.case import redact, roles, sources
+from agavus.model.case.__main__ import passages
 
 ID_LENGTH = 16
 SIZE = 60
@@ -78,3 +79,10 @@ def test_pieces_respect_the_size_limit() -> None:
   parts = sources.pieces("a" * 50 + "\n\n" + "b" * 30, size=SIZE)
   assert parts == ["a" * 50, "b" * 30]
   assert all(len(part) <= SIZE for part in sources.pieces("c" * 130, size=SIZE))
+
+
+def test_index_passages_cite_hashes_not_file_names(vault: Path) -> None:
+  rows = [{"id": "a1b2c3d4e5f60718", "note": "0f1e2d3c4b5a6978", "kind": "processo", "text": "x"}]
+  (item,) = passages(rows)
+  assert item.kind == "case" and item.origin == "caso:0f1e2d3c4b5a6978#a1b2c3d4e5f60718"
+  assert "redigido" in item.credit

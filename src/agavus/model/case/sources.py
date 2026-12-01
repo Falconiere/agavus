@@ -1,8 +1,8 @@
 """Which case notes may be used, and how they become redacted chunks.
 
-Allowlist by note type: court and procedure records (`processo`) and case law (`jurisprudencia`)
-only. Strategy, analyses, petitions, emails, transcripts, clinical, financial and co-parenting
-notes are never read. Chunk ids are hashes, so no file name (which may hold a name) leaves here.
+Allowlist by folder and note type: court and procedure records, case law, emails and
+co-parenting documents. Strategy, analyses, petitions, transcripts, clinical and financial notes
+are never read. Chunk ids are hashes, so no file name (which may hold a name) leaves here.
 """
 
 import hashlib
@@ -14,8 +14,17 @@ from pathlib import Path
 from agavus.model.case.redact import Redactor
 
 VAULT = "obsidian-vault"
-FOLDERS = ("processos", "criminal", "jurisprudencia", "magistrados")
-TYPES = {"processo", "jurisprudencia"}
+FOLDERS = ("processos", "criminal", "jurisprudencia", "magistrados", "emails", "coparentalidade")
+# (folder, note type) pairs admitted; emails and co-parenting documents added by the owner on
+# 2026-12-01 as sources of real family situations (raw text never becomes training text).
+ADMITTED = {
+  ("processos", "processo"),
+  ("criminal", "processo"),
+  ("jurisprudencia", "jurisprudencia"),
+  ("magistrados", "jurisprudencia"),
+  ("emails", "email"),
+  ("coparentalidade", "documento"),
+}
 CHUNK = 4000  # characters; paragraphs are kept whole when they fit
 _FRONT = re.compile(r"\A---\n(.*?)\n---\n?", re.S)
 _TYPE = re.compile(r'^tipo:\s*"?([\w-]+)"?\s*$', re.M)
@@ -39,7 +48,7 @@ def notes(case: Path) -> Iterator[tuple[Path, str, str]]:
       text = path.read_text(encoding="utf-8", errors="replace")
       front = _FRONT.match(text)
       kind = _TYPE.search(front.group(1)) if front else None
-      if kind and kind.group(1) in TYPES and front:
+      if kind and (folder, kind.group(1)) in ADMITTED and front:
         yield path, kind.group(1), _LINK.sub(r"\1", text[front.end() :])
 
 

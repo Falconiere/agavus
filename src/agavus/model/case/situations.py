@@ -8,6 +8,7 @@ missing work. Notes are split into exam and training by a hash of the note, neve
 
 import hashlib
 import json
+import subprocess
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -202,9 +203,15 @@ def run(
   names = list(TEACHERS)
   todo = [(i, item) for i, item in enumerate(items) if not (folder / f"{item.id}.json").is_file()]
 
+  failed: list[str] = []
+
   def work(job: tuple[int, Item]) -> None:
     index, item = job
-    record = process(item, names[index % len(names)], call, redactor)
+    try:
+      record = process(item, names[index % len(names)], call, redactor)
+    except (subprocess.SubprocessError, ValueError, KeyError, TypeError) as error:
+      failed.append(type(error).__name__)  # left uncached: the next run retries this chunk
+      return
     part = folder / f"{item.id}.part"
     part.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
     part.replace(folder / f"{item.id}.json")
@@ -213,7 +220,7 @@ def run(
   with ThreadPoolExecutor(max_workers=WORKERS) as pool:
     for _ in pool.map(work, todo):
       done += 1
-      report(f"{done}/{len(items)} chunks")
+      report(f"{done}/{len(items)} chunks, {len(failed)} failed (retried next run)")
   return [
     s for path in sorted(folder.glob("*.json")) for s in accepted(json.loads(path.read_text()))
   ]

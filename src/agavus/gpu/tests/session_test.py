@@ -34,8 +34,16 @@ def test_same_data_and_length_give_the_same_run() -> None:
 
 
 def test_flags_choose_steps_over_epochs() -> None:
-  assert Plan(data=Path("d"), steps=12).flags() == "--steps 12"
-  assert Plan(data=Path("d"), epochs=1.5).flags() == "--epochs 1.5"
+  assert Plan(data=Path("d"), steps=12).flags() == "--steps 12 --lr 0.0001"
+  assert Plan(data=Path("d"), epochs=1.5).flags() == "--epochs 1.5 --lr 0.0001"
+
+
+def test_continuing_gets_its_own_run_and_starts_from_the_adapter() -> None:
+  plan = Plan(data=Path("d"), continue_from="agathe-sft-03c1ee7d-e1", learning_rate=5e-5)
+  assert plan.run_name("0" * 64) == "agathe-sft-03c1ee7d-e1-plus-e1"
+  start = "/workspace/local/agathe/runs/agathe-sft-03c1ee7d-e1/adapter"
+  assert plan.flags() == f"--epochs 1 --lr 5e-05 --init-adapter {start}"
+  assert "fluency-runs/agathe-sft-03c1ee7d-e1/adapter" in remote.restore_adapter(plan.continue_from)
 
 
 def test_training_message_reads_like_a_sentence() -> None:

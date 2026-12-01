@@ -45,14 +45,22 @@ class Plan:
   approve_create: bool = False
   delete_when_done: bool = False
   disk_timeout_minutes: float = 45.0
+  continue_from: str = ""  # a finished run whose adapter this run starts from
+  learning_rate: float = 1e-4
 
   def run_name(self, data_sha: str) -> str:
-    """Same data and length = same run, so a re-run resumes instead of starting over."""
+    """Same data, length and start = same run, so a re-run resumes instead of starting over."""
     length = f"s{self.steps}" if self.steps > 0 else f"e{self.epochs:g}"
+    if self.continue_from:
+      return f"{self.continue_from}-plus-{length}"
     return f"agathe-sft-{data_sha[:8]}-{length}"
 
   def flags(self) -> str:
-    return f"--steps {self.steps}" if self.steps > 0 else f"--epochs {self.epochs:g}"
+    length = f"--steps {self.steps}" if self.steps > 0 else f"--epochs {self.epochs:g}"
+    start = f" --init-adapter {remote.run_dir(self.continue_from)}/adapter" * bool(
+      self.continue_from
+    )
+    return f"{length} --lr {self.learning_rate:g}{start}"
 
 
 @dataclass
@@ -208,6 +216,11 @@ def _train(ctx: Context) -> Outcome:
   if status == "done":
     return "Already trained (DONE marker found)", True
   if status == "stopped":
+    if ctx.plan.continue_from:
+      try:
+        ctx.remote().run(remote.restore_adapter(ctx.plan.continue_from))
+      except BoxError as error:
+        raise StageError(f"the starting adapter {ctx.plan.continue_from} is missing") from error
     ctx.remote().run(remote.start_training(run, ctx.plan.flags()))
   polls = 0
   while (status := _poll_training(ctx, run)) != "done":

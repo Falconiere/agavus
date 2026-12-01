@@ -18,6 +18,8 @@ def _parser() -> argparse.ArgumentParser:
   train = commands.add_parser("train", help="rent, set up, train and save (re-run to resume)")
   train.add_argument("--data", type=Path, help="chat JSONL (default: the clean GigaVerbo slice)")
   train.add_argument("--epochs", type=float, default=1.0)
+  train.add_argument("--continue-from", default="", help="start from this finished run's adapter")
+  train.add_argument("--lr", type=float, default=1e-4, help="learning rate (5e-5 to continue)")
   train.add_argument("--steps", type=int, default=0, help=">0 trains this many steps (smoke)")
   train.add_argument("--max-price", type=float, default=12.0, help="R$ per hour ceiling")
   train.add_argument(
@@ -55,6 +57,8 @@ def main(argv: list[str] | None = None) -> int:
     approve_create=args.approve_create,
     delete_when_done=args.delete_when_done,
     disk_timeout_minutes=args.disk_timeout,
+    continue_from=args.continue_from,
+    learning_rate=args.lr,
   )
   code = run(plan, settings.data_dir)
   print(f"Progress: {settings.data_dir / 'lab/gpu-session/session.json'}")

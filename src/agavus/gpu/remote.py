@@ -73,6 +73,16 @@ def train_status(run: str, offset: int) -> str:
   )
 
 
+def restore_adapter(run: str) -> str:
+  """Copy a finished run's adapter back from the training disk when the machine lacks it."""
+  local, saved = f"{run_dir(run)}/adapter", f"{DISK_RUNS}/{run}/adapter"
+  return (
+    f"test -f {local}/adapter_model.safetensors || "
+    f"{{ test -f {saved}/adapter_model.safetensors && mkdir -p {run_dir(run)} && "
+    f"cp -r {saved} {local}; }}"
+  )
+
+
 def start_training(run: str, flags: str) -> str:
   """Train inside a tmux session, so it keeps going when SSH drops; attach to watch it."""
   folder = run_dir(run)
