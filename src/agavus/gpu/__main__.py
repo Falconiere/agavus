@@ -1,0 +1,55 @@
+"""`uv run python -m agavus.gpu train …` — run or resume one Agathe training session."""
+
+import argparse
+import sys
+from pathlib import Path
+
+from agavus.config.settings import load_settings
+from agavus.gpu.session import Plan, run
+
+DATA = Path("phase1/data/sft_general_slice_clean.jsonl")
+
+
+def _parser() -> argparse.ArgumentParser:
+  parser = argparse.ArgumentParser(prog="python -m agavus.gpu", description=__doc__)
+  commands = parser.add_subparsers(dest="command", required=True)
+  train = commands.add_parser("train", help="rent, set up, train and save (re-run to resume)")
+  train.add_argument("--data", type=Path, help="chat JSONL (default: the clean GigaVerbo slice)")
+  train.add_argument("--epochs", type=float, default=1.0)
+  train.add_argument("--steps", type=int, default=0, help=">0 trains this many steps (smoke)")
+  train.add_argument("--max-price", type=float, default=12.0, help="R$ per hour ceiling")
+  train.add_argument(
+    "--approve-create", action="store_true", help="allow renting a machine (billed hourly)"
+  )
+  train.add_argument(
+    "--delete-when-done", action="store_true", help="delete the machine once the adapter is saved"
+  )
+  train.add_argument("--disk-timeout", type=float, default=45.0, help="minutes to wait for disk")
+  return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+  args = _parser().parse_args(argv)
+  settings = load_settings()
+  data: Path | None = args.data
+  if data is None:
+    if settings.fluency_dir is None:
+      print("Set AGAVUS_FLUENCY_DIR or pass --data", file=sys.stderr)
+      return 2
+    data = settings.fluency_dir / DATA
+  plan = Plan(
+    data=data,
+    epochs=args.epochs,
+    steps=args.steps,
+    max_price_brl=args.max_price,
+    approve_create=args.approve_create,
+    delete_when_done=args.delete_when_done,
+    disk_timeout_minutes=args.disk_timeout,
+  )
+  code = run(plan, settings.data_dir)
+  print(f"Progress: {settings.data_dir / 'lab/gpu-session/session.json'}")
+  return code
+
+
+if __name__ == "__main__":
+  sys.exit(main())

@@ -1,0 +1,69 @@
+"""Re-running a session resumes the same run, and stage helpers explain themselves plainly."""
+
+from pathlib import Path
+
+import pytest
+
+from agavus.gpu import remote
+from agavus.gpu.box import BoxError, box_at, sha256
+from agavus.gpu.session import Context, Plan, StageError, _connect, _training_message, _wait
+from agavus.gpu.state import Tracker
+
+PORT = 34111
+
+
+def _context(folder: Path) -> Context:
+  return Context(plan=Plan(data=Path("d")), tracker=Tracker(data_dir=folder, run="r"), data_sha="")
+
+
+def test_same_data_and_length_give_the_same_run() -> None:
+  digest = "03c1ee7df48878a7" + "0" * 48
+  assert Plan(data=Path("d")).run_name(digest) == "agathe-sft-03c1ee7d-e1"
+  assert Plan(data=Path("d"), steps=12).run_name(digest) == "agathe-sft-03c1ee7d-s12"
+  assert Plan(data=Path("d"), epochs=2).run_name(digest) == "agathe-sft-03c1ee7d-e2"
+
+
+def test_flags_choose_steps_over_epochs() -> None:
+  assert Plan(data=Path("d"), steps=12).flags() == "--steps 12"
+  assert Plan(data=Path("d"), epochs=1.5).flags() == "--epochs 1.5"
+
+
+def test_training_message_reads_like_a_sentence() -> None:
+  message = _training_message({"step": 120, "total_steps": 940, "eta_seconds": 3854.0})
+  assert message == "Training: step 120 of 940, about 64 min left"
+  assert _training_message({"step": 0, "total_steps": 940, "eta_seconds": None}) == (
+    "Training: step 0 of 940"
+  )
+
+
+def test_waiting_gives_up_with_what_it_waited_for(tmp_path: Path) -> None:
+  ctx = _context(tmp_path)
+  with pytest.raises(StageError, match="the training disk"):
+    _wait(ctx, lambda: None, 0, "the training disk")
+  assert _wait(ctx, lambda: "pronto", 1, "the training disk") == "pronto"
+
+
+def test_connecting_without_a_machine_is_explained(tmp_path: Path) -> None:
+  ctx = _context(tmp_path)
+  with pytest.raises(StageError, match="no machine is rented"):
+    _connect(ctx)
+
+
+def test_unsafe_ssh_addresses_are_refused() -> None:
+  with pytest.raises(BoxError):
+    box_at("host; rm -rf /", 22, "root")
+  with pytest.raises(BoxError):
+    box_at("10.0.0.1", 0, "root")
+  assert box_at("10.0.0.1", PORT, "root").port == PORT
+
+
+def test_local_hash_matches_the_standard(tmp_path: Path) -> None:
+  path = tmp_path / "a.txt"
+  path.write_bytes(b"abc")
+  assert sha256(path) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+
+
+def test_remote_snippets_target_the_run_folder() -> None:
+  assert "runs/agathe-sft-x-e1" in remote.train_status("agathe-sft-x-e1")
+  assert "--epochs 1" in remote.start_training("agathe-sft-x-e1", "--epochs 1")
+  assert remote.MODEL_SHA256 in remote.WEIGHTS

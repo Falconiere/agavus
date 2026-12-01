@@ -30,6 +30,15 @@ lab = [
     "torch>=2.7",
     "tokenizers>=0.22",
 ]
+# Agathe fine-tuning script copied to the rented GPU (src/agavus/gpu/sft.py); the machine
+# installs its own CUDA build plus bitsandbytes.
+sft = [
+    "torch>=2.7",
+    "transformers>=5",
+    "trl>=1.19",
+    "peft>=0.22",
+    "datasets>=4",
+]
 dev = [
     "torch>=2.7",
     "transformers>=5",
@@ -40,6 +49,9 @@ dev = [
     "deptry>=0.20",
     "pre-commit>=4.0",
     "gradio>=6.32.0",
+    "trl>=1.19",
+    "peft>=0.22",
+    "datasets>=4",
 ]
 
 [project.scripts]

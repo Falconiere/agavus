@@ -1,0 +1,63 @@
+# Agathe training sessions on GPU Brasil
+
+One command rents a GPU, prepares it, fine-tunes conversational Agathe (Gemma 4 12B-it +
+pt-BR QLoRA, lineage per [store.md](store.md)) and saves the adapter to the training disk.
+It follows every rule in [gpu-brasil.md](gpu-brasil.md) and [llm-lab.md](llm-lab.md); this page
+only explains the automation. Code: `src/agavus/gpu/`.
+
+```sh
+uv run python -m agavus.gpu train --steps 12                     # smoke test on a running machine
+uv run python -m agavus.gpu train --approve-create --max-price 12 # may rent; full epoch
+uv run python -m agavus.gpu train --approve-create --delete-when-done
+uv run python -m agavus.status                                    # watch it: http://127.0.0.1:7863
+```
+
+**Renting and deleting need explicit flags.** Without `--approve-create` the session only reuses
+a machine already named `agavus-fluency`; when none is running it stops and names the GPU and
+price it *would* rent. `--delete-when-done` deletes the machine only after the adapter is on the
+training disk and the disk reports that it finished uploading. Typing the command with those
+flags is the per-action approval [gpu-brasil.md](gpu-brasil.md) requires.
+
+## Re-running never redoes work
+
+Run the same command again after a crash, a closed laptop or a failed stage. The run name comes
+from the data's SHA-256 and the length (`agathe-sft-03c1ee7d-e1`), so the same data resumes
+the same run. Each stage checks before it works:
+
+| Stage | Skipped when |
+| --- | --- |
+| Rent a GPU | a machine named `agavus-fluency` exists |
+| Connect | never skipped; waits until `/workspace/disco.estado` is `pronto` (rule 7) |
+| Upload | the script and data on the machine have the same SHA-256 |
+| Install | the venv imports torch, trl, peft and bitsandbytes and sees the GPU |
+| Gemma 4 | `.sha256` beside the weights equals the pinned hash |
+| Train | the run has a `DONE` marker; a stopped run resumes from its newest checkpoint |
+| Save | the adapter on the training disk has the same SHA-256 |
+
+The adapter stays on the training disk. Downloading it to a Mac still waits for a memorization
+probe ([llm-lab.md](llm-lab.md) §1 addendum), which this command does not run.
+
+## Which GPUs
+
+`agavus.gpu.catalog.CANDIDATES` is a fixed, ordered list; the session rents the first one that
+is offered, accepts the `agavus-training` disk and costs at most `--max-price` per hour. Only
+economic and vip tiers are listed because turbo machines refuse the disk
+(`DISK_UNSUPPORTED_MACHINE`, 2026-12-01). Order: RTX 5090 (tested with Gemma 4), RTX 4090 (ran
+recipe H), RTX A6000, RTX 3090. Prices change within minutes, so the ceiling matters more than
+the order.
+
+## Measured on 2026-12-01 (RTX 5090, North America, R$ 9.75/h)
+
+| What | Result |
+| --- | --- |
+| Hugging Face → machine | 81 MB/s: the 23.9 GB model in about 5 min |
+| Mac mini → machine (SSH) | 5.9 MB/s; parallel streams do not help |
+| Training step (batch 8, 2,048 tokens) | about 4.7 s; one epoch of 7,519 rows ≈ 1.3 h |
+| GPU memory | 13.5 GB of 32 GB |
+
+## Progress and the dashboard
+
+The session writes `<data_dir>/lab/gpu-session/session.json` after every change (stages, plain
+message, GPU, cost, training numbers and loss history) and mirrors the step counts into
+`lab/depth-pilot/training.json`. On the machine it appends `=== stage` lines to
+`/workspace/local/session.log` for the Box panel. See [status.md](status.md).

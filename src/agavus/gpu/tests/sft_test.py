@@ -1,0 +1,57 @@
+"""The trainer's split is stable across runs and its progress file is always complete JSON."""
+
+import json
+from pathlib import Path
+from typing import cast
+
+from transformers import TrainerState
+
+from agavus.gpu.sft import VALID_ROWS, Progress, split
+
+ROWS = 250
+STEP, TOTAL, LOSS, VALIDATION = 10, 100, 1.5, 1.4
+
+
+def _lines(count: int) -> list[str]:
+  return [
+    json.dumps(
+      {
+        "messages": [
+          {"role": "user", "content": f"q{i}"},
+          {"role": "assistant", "content": f"a{i}"},
+        ],
+        "extra": i,
+      }
+    )
+    for i in range(count)
+  ]
+
+
+def test_split_is_seeded_and_disjoint() -> None:
+  train, valid = split([*_lines(ROWS), ""])
+  again_train, again_valid = split(_lines(ROWS))
+  assert (train, valid) == (again_train, again_valid)
+  assert len(valid) == VALID_ROWS and len(train) == ROWS - VALID_ROWS
+  assert all(set(row) == {"messages"} for row in train + valid)
+  assert not {json.dumps(row) for row in train} & {json.dumps(row) for row in valid}
+
+
+def test_progress_records_losses_and_eta(tmp_path: Path) -> None:
+  path = tmp_path / "progress.json"
+  progress = Progress(path, "run-1")
+  state = TrainerState()
+  state.global_step, state.max_steps, state.epoch = 0, TOTAL, 0.0
+  progress.publish(state, "training")
+  state.global_step = STEP
+  progress.record(STEP, {"loss": LOSS, "learning_rate": 1e-4})
+  progress.record(STEP, {"eval_loss": VALIDATION})
+  progress.publish(state, "training")
+  document = cast(dict[str, object], json.loads(path.read_text(encoding="utf-8")))
+  assert document["step"] == STEP and document["total_steps"] == TOTAL
+  assert document["loss"] == LOSS and document["validation_loss"] == VALIDATION
+  assert isinstance(document["eta_seconds"], float) and document["eta_seconds"] >= 0
+  assert document["history"] == [
+    {"step": STEP, "loss": LOSS, "validation_loss": None},
+    {"step": STEP, "loss": None, "validation_loss": VALIDATION},
+  ]
+  assert not path.with_suffix(".part").exists()

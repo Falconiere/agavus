@@ -1,5 +1,7 @@
 """Narrow typed surface used by the optional local experiment and CPU tests."""
 
+from dataclasses import dataclass
+
 from torch import nn
 
 class PretrainedConfig:
@@ -35,3 +37,59 @@ class BertConfig(PretrainedConfig):
 
 class BertModel(PreTrainedModel):
   def __init__(self, config: BertConfig) -> None: ...
+
+# Agathe fine-tuning on the rented GPU (src/agavus/gpu/sft.py).
+class PreTrainedTokenizerBase:
+  def save_pretrained(self, save_directory: str) -> tuple[str, ...]: ...
+
+class AutoTokenizer:
+  @classmethod
+  def from_pretrained(cls, pretrained_model_name_or_path: str) -> PreTrainedTokenizerBase: ...
+
+class BitsAndBytesConfig:
+  def __init__(
+    self,
+    *,
+    load_in_4bit: bool = False,
+    bnb_4bit_quant_type: str = "fp4",
+    bnb_4bit_compute_dtype: object = None,
+    bnb_4bit_use_double_quant: bool = False,
+  ) -> None: ...
+
+@dataclass
+class TrainingArguments:
+  output_dir: str | None = None
+  num_train_epochs: float = 3.0
+  max_steps: int = -1
+  learning_rate: float = 5e-5
+  lr_scheduler_type: str = "linear"
+  warmup_steps: float = 0
+  per_device_train_batch_size: int = 8
+  per_device_eval_batch_size: int = 8
+  gradient_accumulation_steps: int = 1
+  gradient_checkpointing: bool = False
+  bf16: bool = False
+  logging_steps: float = 500
+  eval_strategy: str = "no"
+  eval_steps: float | None = None
+  save_steps: float = 500
+  save_total_limit: int | None = None
+  optim: str = "adamw_torch"
+  report_to: str | list[str] | None = None
+  remove_unused_columns: bool = True
+  seed: int = 42
+
+class TrainerState:
+  global_step: int
+  max_steps: int
+  epoch: float | None
+
+class TrainerControl: ...
+
+class TrainerCallback:
+  def on_train_begin(
+    self, args: TrainingArguments, state: TrainerState, control: TrainerControl, **kwargs: object
+  ) -> None: ...
+  def on_log(
+    self, args: TrainingArguments, state: TrainerState, control: TrainerControl, **kwargs: object
+  ) -> None: ...
