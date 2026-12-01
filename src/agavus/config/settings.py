@@ -14,6 +14,7 @@ DATA_START_ENV_VAR = "AGAVUS_DATA_START"
 DATAJUD_KEY_ENV_VAR = "DATAJUD_API_KEY"
 MARITACA_KEY_ENV_VAR = "MARITACA_API_KEY"
 FLUENCY_DIR_ENV_VAR = "AGAVUS_FLUENCY_DIR"
+CASE_DIR_ENV_VAR = "AGAVUS_CASE_DIR"
 DEFAULT_DATA_DIR = "data"
 DEFAULT_DATA_START = "2020-01-01"
 # CNJ's published public key for the DataJud public API — not a secret.
@@ -36,6 +37,9 @@ class Settings:
   # path is machine-specific, so it stays unset unless `.env` names it. `agavus.gpu` reads its
   # training data from here unless `--data` is given.
   fluency_dir: Path | None = None
+  # The owner's private case repository (docs/llm-lab.md §3, owner decision 2026-12-01). Read
+  # only, redacted before any use; unset unless `.env` names it.
+  case_dir: Path | None = None
 
 
 def load_settings() -> Settings:
@@ -46,6 +50,7 @@ def load_settings() -> Settings:
   start = os.environ.get(DATA_START_ENV_VAR, DEFAULT_DATA_START).strip()
   key = os.environ.get(DATAJUD_KEY_ENV_VAR, DEFAULT_DATAJUD_KEY).strip()
   fluency = os.environ.get(FLUENCY_DIR_ENV_VAR, "").strip()
+  case = os.environ.get(CASE_DIR_ENV_VAR, "").strip()
   return Settings(
     name=name or DEFAULT_NAME,
     data_dir=Path(data_dir or DEFAULT_DATA_DIR),
@@ -55,4 +60,5 @@ def load_settings() -> Settings:
     learned_budget_minutes=float(os.environ.get("AGAVUS_LEARNED_BUDGET_MINUTES", "120")),
     maritaca_api_key=os.environ.get(MARITACA_KEY_ENV_VAR, "").strip(),
     fluency_dir=Path(fluency) if fluency else None,
+    case_dir=Path(case) if case else None,
   )

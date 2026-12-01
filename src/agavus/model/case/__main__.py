@@ -1,0 +1,97 @@
+"""`uv run python -m agavus.model.case prepare` — redact the owner's case for exam and dialogues.
+
+Everything is written under `<data_dir>/lab/case/` (gitignored); nothing is sent anywhere.
+"""
+
+import argparse
+import json
+import sys
+from collections.abc import Sequence
+from dataclasses import asdict
+from pathlib import Path
+
+from agavus.config.settings import load_settings
+from agavus.model.case import names, redact, roles, situations, sources
+from agavus.model.dialogues.review_batch import call
+
+FOLDER = Path("lab/case")
+MIN_CHUNK = 800  # characters; shorter chunks are mostly headers and link lists
+
+
+def prepare(case: Path, out: Path) -> int:
+  """Refresh the role map, redact the allowlisted notes and report counts (never content)."""
+  roles_file = out / "roles.json"
+  counts = roles.write_map(case / sources.VAULT, roles_file)
+  kept, dropped = sources.chunks(case, redact.load(roles_file))
+  out.mkdir(parents=True, exist_ok=True)
+  with (out / "chunks.jsonl").open("w", encoding="utf-8") as handle:
+    for chunk in kept:
+      handle.write(json.dumps(asdict(chunk), ensure_ascii=False) + "\n")
+  characters = sum(len(chunk.text) for chunk in kept)
+  print(f"Role map: {sum(counts.values())} names -> {len(counts)} roles ({roles_file})")
+  print(f"Kept {len(kept)} redacted chunks ({characters:,} characters) -> {out / 'chunks.jsonl'}")
+  print(f"Dropped by the leak gate: {dropped or 'none'}")
+  return 0
+
+
+def detect(out: Path, url: str, model: str) -> int:
+  """Ask the local model for unknown people in the redacted chunks and add them to the map."""
+  texts = [json.loads(line)["text"] for line in (out / "chunks.jsonl").open(encoding="utf-8")]
+
+  def report(index: int, total: int) -> None:
+    print(f"\rlocal name check: batch {index}/{total}", end="", flush=True)
+
+  found = names.detect(texts, names.local_model(url, model), out / "names-cache.jsonl", report)
+  roles_file = out / "roles.json"
+  document = json.loads(roles_file.read_text(encoding="utf-8"))
+  known = {**document.get("generated", {}), **document.get("extra", {})}
+  document["detected"] = {name: label for name, label in found.items() if name not in known}
+  roles_file.write_text(json.dumps(document, ensure_ascii=False, indent=2), encoding="utf-8")
+  print(f"\nAdded {len(document['detected'])} locally detected names; run prepare again")
+  return 0
+
+
+def generate(out: Path, limit: int) -> int:
+  """Situations from the first `limit` substantial chunks (cached; rerun to continue)."""
+  rows = [json.loads(line) for line in (out / "chunks.jsonl").open(encoding="utf-8")]
+  items = [
+    situations.Item(id=row["id"], note=row["note"], text=row["text"])
+    for row in rows
+    if len(row["text"]) >= MIN_CHUNK
+  ][:limit]
+  redactor = redact.load(out / "roles.json")
+
+  def report(progress: str) -> None:
+    print(f"\rsituations: {progress}", end="", flush=True)
+
+  kept = situations.run(items, out / "situations", call, redactor, report)
+  with (out / "situations.jsonl").open("w", encoding="utf-8") as handle:
+    for situation in kept:
+      handle.write(json.dumps(situation, ensure_ascii=False) + "\n")
+  exam = sum(1 for s in kept if s["split"] == "exam")
+  questions = sum(len(s["perguntas"]) for s in kept if isinstance(s["perguntas"], list))
+  print(f"\nAccepted {len(kept)} situations ({questions} questions; {exam} in the exam split)")
+  return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+  parser = argparse.ArgumentParser(prog="python -m agavus.model.case", description=__doc__)
+  parser.add_argument("command", choices=["prepare", "detect", "situations"])
+  parser.add_argument("--url", default="http://127.0.0.1:8085/v1", help="local model server")
+  parser.add_argument("--model", default="", help="model id served there (detect)")
+  parser.add_argument("--limit", type=int, default=30, help="chunks to process (situations)")
+  args = parser.parse_args(argv)
+  settings = load_settings()
+  if settings.case_dir is None:
+    print("Set AGAVUS_CASE_DIR to the private case repository", file=sys.stderr)
+    return 2
+  out = settings.data_dir / FOLDER
+  if args.command == "detect":
+    return detect(out, args.url, args.model)
+  if args.command == "situations":
+    return generate(out, args.limit)
+  return prepare(settings.case_dir, out)
+
+
+if __name__ == "__main__":
+  sys.exit(main())

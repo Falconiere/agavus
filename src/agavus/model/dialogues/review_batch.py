@@ -70,12 +70,19 @@ def _schema(count: int) -> dict[str, object]:
   }
 
 
-def command(judge: str, schema: dict[str, object], prompt: Path) -> list[str]:
+def command(
+  judge: str,
+  schema: dict[str, object],
+  prompt: Path,
+  *,
+  model: str | None = None,
+  system: str = RUBRIC,
+) -> list[str]:
   """The four subscription-authenticated, one-turn, no-tool CLI contracts."""
   executable = shutil.which(judge.lower())
   if judge not in MODELS or executable is None:
     raise ValueError(f"missing reviewer: {judge}")
-  model = MODELS[judge]
+  model = model or MODELS[judge]
   if judge == "Claude":
     return [
       executable,
@@ -94,7 +101,7 @@ def command(judge: str, schema: dict[str, object], prompt: Path) -> list[str]:
       "--json-schema",
       json.dumps(schema),
       "--system-prompt",
-      RUBRIC,
+      system,
     ]
   if judge == "Grok":
     return [
@@ -130,7 +137,7 @@ def command(judge: str, schema: dict[str, object], prompt: Path) -> list[str]:
       "--max-session-turns=1",
       "--output-format=json",
       "--system-prompt",
-      RUBRIC,
+      system,
       "-p",
     ]
   return _muse(executable, model, prompt)
@@ -185,10 +192,10 @@ def normalize(raw: str, count: int) -> tuple[Score, ...]:
   return tuple(sorted(scores, key=lambda row: row.id))
 
 
-def envelope(judge: str, raw: str) -> tuple[str, str]:
+def envelope(judge: str, raw: str, model: str | None = None) -> tuple[str, str]:
   """Return the served identity and the final answer, discarding any other provider traces."""
   data = json.loads(raw)
-  model = MODELS[judge]
+  model = model or MODELS[judge]
   if judge == "Muse":
     return model, json.dumps(data)
   if judge == "Qwen":
@@ -218,6 +225,34 @@ def cache_key(rows: list[dict[str, object]], judges: tuple[str, ...]) -> str:
   return hashlib.sha256(payload.encode()).hexdigest()
 
 
+def call(
+  judge: str,
+  system: str,
+  payload: str,
+  schema: dict[str, object],
+  model: str | None = None,
+) -> tuple[str, str]:
+  """One tool-free, one-turn CLI call in an empty folder: (served model, raw final answer)."""
+  with TemporaryDirectory() as folder:
+    prompt = Path(folder) / "prompt.txt"
+    prompt.write_text(system + "\n" + payload)
+    (prompt.with_name("schema.json")).write_text(json.dumps(schema))
+    cmd = command(judge, schema, prompt, model=model, system=system)
+    if judge == "Qwen":
+      cmd.append(payload)
+    proc = subprocess.run(
+      cmd,
+      input=payload if judge == "Claude" else "",
+      text=True,
+      capture_output=True,
+      cwd=folder,
+      env={"HOME": str(Path.home()), "PATH": pathsep.join(get_exec_path()), "TMPDIR": gettempdir()},
+      timeout=500,
+      check=True,
+    )
+  return envelope(judge, proc.stdout, model)
+
+
 def score(judge: str, rows: list[dict[str, object]], cache: Path) -> tuple[str, tuple[Score, ...]]:
   """Run one reviewer or read its normalized cache; callers may parallelize judges."""
   payload = json.dumps(
@@ -233,24 +268,7 @@ def score(judge: str, rows: list[dict[str, object]], cache: Path) -> tuple[str, 
   if destination.is_file():
     saved = json.loads(destination.read_bytes())
     return str(saved["model"]), normalize(json.dumps(saved), len(rows))
-  with TemporaryDirectory() as folder:
-    prompt = Path(folder) / "prompt.txt"
-    prompt.write_text(RUBRIC + "\n" + payload)
-    (prompt.with_name("schema.json")).write_text(json.dumps(_schema(len(rows))))
-    cmd = command(judge, _schema(len(rows)), prompt)
-    if judge == "Qwen":
-      cmd.append(payload)
-    proc = subprocess.run(
-      cmd,
-      input=payload if judge == "Claude" else "",
-      text=True,
-      capture_output=True,
-      cwd=folder,
-      env={"HOME": str(Path.home()), "PATH": pathsep.join(get_exec_path()), "TMPDIR": gettempdir()},
-      timeout=500,
-      check=True,
-    )
-  model, raw = envelope(judge, proc.stdout)
+  model, raw = call(judge, RUBRIC, payload, _schema(len(rows)))
   result = normalize(raw, len(rows))
   record = {"model": model, "scores": [asdict(item) for item in result]}
   save_bytes(destination, json.dumps(record, ensure_ascii=False).encode())

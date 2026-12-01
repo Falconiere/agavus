@@ -197,6 +197,7 @@ characters from the conversation supplied at the start of the reply.
 | DJEN decisions from the local corpus tables (anonymized at ingestion), minus texts the residual scan flags | training only | yes, exported from the local corpus |
 | Raw captures under `data/raw/` (not anonymized) | **no** | **never** |
 | Gold sets | evaluation only, never training | not needed there |
+| The owner's private case (`AGAVUS_CASE_DIR`), redacted by `agavus.model.case` | exam and generated two-sided situations only; never the case text itself | only generated, leak-checked situations |
 
 **Decision 2026-11-27 (project owner):** the DJEN exclusion is lifted for lab training,
 locally and on rented GPUs. Name removal is pattern-based and incomplete (a 5,000-text
@@ -206,6 +207,22 @@ drop every text `contains_personal_data` flags, and keep §2's ban on publishing
 Run a memorization test before any lab model leaves the local machine or the training disk.
 
 Allowlist, not denylist: loaders select `source = statute` or `source = djen` explicitly.
+
+**Decision 2026-12-01 (project owner):** the owner's own family-law and Maria da Penha case may
+make Agathe smarter after redaction. `uv run python -m agavus.model.case` reads only court and
+procedure notes and case law (`tipo: processo` and `jurisprudencia`). Strategy, analyses,
+petitions, emails, transcripts, clinical, financial and co-parenting notes are never read.
+`prepare` maps every person note to a role placeholder ([GENITOR], [JUÍZA]…) and replaces case
+numbers, bar numbers, ID numbers, addresses, phones, emails, links and bank data. `detect` finds
+people without a note through a model on the owner's own machine, so names never reach an
+external provider. A chunk that still holds a known name part or identifier is dropped.
+`situations` asks Qwen, Grok and Muse Spark 1.3 for generic situations with lay questions from
+both sides (always the protected person's in Maria da Penha matters); the other two must approve
+every situation as realistic, neutral, non-identifying, answerable by the cited law and in the
+right area. Notes split into exam and training by hash, never both. The role map, chunks and
+situations live under the gitignored `data/lab/case/`; this repository holds no name. M ceiling
+preserved: nothing from the owner's side is trained on, and every adapter must keep its answers
+for the protected person.
 
 Extra training text is kept under the gitignored data directory.
 
