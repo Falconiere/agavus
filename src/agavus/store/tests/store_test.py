@@ -114,7 +114,7 @@ def test_parser_keeps_horizontal_rules() -> None:
 def test_round1_verdict_math(tmp_path: Path) -> None:
   ws = workspace(tmp_path)
   ingest.ingest(ws, tmp_path / "data")
-  conn = sqlite3.connect(tmp_path / "data" / "store" / "agathe.db")
+  conn = connect_store(tmp_path)
   row = conn.execute(
     "SELECT mean, gates_json FROM verdicts WHERE authority LIKE 'gate math%' AND model_id IS NULL"
   ).fetchone()
@@ -130,8 +130,12 @@ SUMMARY_VERDICTS = (
 )
 
 
+def connect_store(tmp_path: Path) -> sqlite3.Connection:
+  return sqlite3.connect(tmp_path / "data" / "store" / "agathe.db")
+
+
 def query_store(tmp_path: Path, sql: str) -> list[tuple[object, ...]]:
-  conn = sqlite3.connect(tmp_path / "data" / "store" / "agathe.db")
+  conn = connect_store(tmp_path)
   rows = conn.execute(sql).fetchall()
   conn.close()
   return rows
@@ -173,4 +177,27 @@ def test_reworded_decision_does_not_duplicate(tmp_path: Path) -> None:
   assert counts["decisions"] == 1
   assert query_store(tmp_path, "SELECT decision FROM decisions WHERE subject='s'") == [
     ("d (reworded)",)
+  ]
+
+
+def test_run_scoped_verdicts_survive_the_summary_rebuild(tmp_path: Path) -> None:
+  """Only model-level summary rows belong to the export; a run-scoped verdict is not ours."""
+  ws = workspace(tmp_path)
+  ingest.ingest(ws, tmp_path / "data")
+  conn = connect_store(tmp_path)
+  run_id = conn.execute("SELECT id FROM runs LIMIT 1").fetchone()[0]
+  conn.execute(
+    "INSERT INTO verdicts(run_id, model_id, mean, authority, decided_at)"
+    " VALUES (?, 'M1', 4.5, 'hand-written note', '2026-12-01')",
+    (run_id,),
+  )
+  conn.commit()
+  conn.close()
+  counts = ingest.ingest(ws, tmp_path / "data")
+  rows = query_store(tmp_path, "SELECT authority FROM verdicts WHERE model_id='M1'")
+  assert counts["verdicts"] == EXPECTED_VERDICTS + 1
+  assert sorted(str(row[0]) for row in rows) == [
+    "hand-written note",
+    "judge double pass",
+    "user native summary",
   ]
