@@ -17,10 +17,15 @@ from agavus.corpus.anonymize import contains_personal_data
 from agavus.model.case.redact import Redactor
 
 # Generator/reviewer -> model id (None = the reviewer default in review_batch.MODELS).
-TEACHERS: dict[str, str | None] = {"Qwen": None, "Grok": None, "Muse": "muse-spark-1.3"}
+TEACHERS: dict[str, str | None] = {
+  "Qwen": None,
+  "Grok": None,
+  "Muse": "muse-spark-1.3",
+  "Codex": None,
+}
 EXAM_SHARE = 5  # one note in five goes to the exam
 MIN_REVIEWERS = 2
-WORKERS = 3  # one chunk per teacher at a time
+WORKERS = 4  # one chunk per teacher at a time
 CRITERIA = ("realista", "neutra", "sem_identificacao", "respondivel", "area_correta")
 PERSPECTIVES = ("genitor", "genitora", "pessoa protegida", "pessoa requerida", "neutra")
 GENERATE = (
@@ -71,6 +76,7 @@ def generation_schema() -> dict[str, object]:
       "texto": {"type": "string"},
     },
     "required": ["perspectiva", "texto"],
+    "additionalProperties": False,
   }
   situation = {
     "type": "object",
@@ -81,22 +87,30 @@ def generation_schema() -> dict[str, object]:
       "leis": _string_list("string"),
     },
     "required": ["situacao", "area", "perguntas", "leis"],
+    "additionalProperties": False,
   }
   return {
     "type": "object",
     "properties": {"situacoes": {"type": "array", "items": situation}},
     "required": ["situacoes"],
+    "additionalProperties": False,
   }
 
 
 def review_schema() -> dict[str, object]:
   fields: dict[str, object] = {"id": {"type": "integer"}, "motivo": {"type": "string"}}
   fields.update({name: {"type": "boolean"} for name in CRITERIA})
-  row = {"type": "object", "properties": fields, "required": ["id", *CRITERIA, "motivo"]}
+  row = {
+    "type": "object",
+    "properties": fields,
+    "required": ["id", *CRITERIA, "motivo"],
+    "additionalProperties": False,
+  }
   return {
     "type": "object",
     "properties": {"avaliacoes": {"type": "array", "items": row}},
     "required": ["avaliacoes"],
+    "additionalProperties": False,
   }
 
 

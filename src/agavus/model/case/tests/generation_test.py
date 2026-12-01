@@ -59,11 +59,11 @@ def _teacher(approve: bool) -> situations.Call:
 
 def test_both_reviewers_must_approve_everything(tmp_path: Path) -> None:
   redactor = redact.redactor({"Helena Brito": "[JUÍZA]"})
-  items = [situations.Item(id=f"c{i}", note=f"n{i}", text="trecho") for i in range(3)]
+  items = [situations.Item(id=f"c{i}", note=f"n{i}", text="trecho") for i in range(4)]
   kept = situations.run(items, tmp_path / "yes", _teacher(True), redactor, lambda _: None)
   assert len(kept) == len(items) and {k["split"] for k in kept} <= {"exam", "train"}
   generators = {json.loads(p.read_text())["generator"] for p in (tmp_path / "yes").glob("*.json")}
-  assert generators == {"Qwen-model", "Grok-model", "Muse-model"}  # the three take turns
+  assert generators == {"Qwen-model", "Grok-model", "Muse-model", "Codex-model"}  # turns
   assert situations.run(items, tmp_path / "no", _teacher(False), redactor, lambda _: None) == []
 
 

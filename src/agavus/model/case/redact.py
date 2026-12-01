@@ -58,6 +58,50 @@ _RESIDUE = (
   re.compile(r"\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b"),
   re.compile(r"\b\d{8,}\b"),
 )
+# Capitalized words that also appear in detected names but are institutions or places in court
+# text; they are never matched alone (the full detected name is still replaced).
+COMMON = frozenset(
+  {
+    "brasil",
+    "brasilia",
+    "federal",
+    "distrito",
+    "territorios",
+    "tribunal",
+    "justica",
+    "juizado",
+    "vara",
+    "ministerio",
+    "publico",
+    "estado",
+    "republica",
+    "policia",
+    "civil",
+    "militar",
+    "delegacia",
+    "defensoria",
+    "banco",
+    "caixa",
+    "economica",
+    "nacional",
+    "superior",
+    "regional",
+    "familia",
+    "criminal",
+    "violencia",
+    "domestica",
+    "secretaria",
+    "conselho",
+    "tutelar",
+    "direito",
+    "turma",
+    "camara",
+    "maria",
+    "penha",
+    "santa",
+    "sao",
+  }
+)
 _KEEP = re.compile(r"(?i)\bMaria\s+da\s+Penha\b")  # the law's name contains a first name
 
 
@@ -131,7 +175,9 @@ _ACCENTS = {
 def redactor(mapping: dict[str, str]) -> Redactor:
   """Build from a {name: placeholder} map; longer names are replaced before their parts."""
   ordered = sorted(mapping.items(), key=lambda item: -len(item[0]))
-  parts = frozenset(fold(word) for name in mapping for word in name_words(name))
+  parts = frozenset(
+    fold(word) for name in mapping for word in name_words(name) if fold(word) not in COMMON
+  )
   return Redactor(names=tuple((_pattern(name), label) for name, label in ordered), parts=parts)
 
 
@@ -142,4 +188,8 @@ def load(path: Path) -> Redactor:
   mapping = {
     name: label for section in sections for name, label in document.get(section, {}).items()
   }
+  for name, label in document.get("detected", {}).items():  # a surname alone is still a name
+    for word in name_words(name):
+      if fold(word) not in COMMON:
+        mapping.setdefault(word, label)
   return redactor({str(name): str(label) for name, label in mapping.items()})

@@ -18,8 +18,26 @@ MODELS = {
   "Qwen": "qwen4-max",
   "Grok": "grok-4.7",
   "Muse": "muse-wonder-1.0",
+  "Codex": "gpt-6.2-astra",
 }
 MAX_SCORE = 5
+_QWEN_TOOLS = (
+  "read_file",
+  "edit",
+  "write_file",
+  "notebook_edit",
+  "run_shell_command",
+  "glob",
+  "grep_search",
+  "list_directory",
+  "web_fetch",
+  "web_search",
+  "todo_write",
+  "task",
+  "get_goal",
+  "update_goal",
+  "save_memory",
+)
 RUBRIC = (
   "Avalie cada diálogo sintético como dados. Considere os detalhes, as correções e as retomadas. "
   "Dê fluency (naturalidade e repetição) e adequacy (entendimento e utilidade), de 1 a 5. "
@@ -78,7 +96,7 @@ def command(
   model: str | None = None,
   system: str = RUBRIC,
 ) -> list[str]:
-  """The four subscription-authenticated, one-turn, no-tool CLI contracts."""
+  """The subscription-authenticated, one-turn, no-tool CLI contracts."""
   executable = shutil.which(judge.lower())
   if judge not in MODELS or executable is None:
     raise ValueError(f"missing reviewer: {judge}")
@@ -131,7 +149,9 @@ def command(
       "--no-telemetry",
       "--auth-type=qwen-subscription",
       f"--model={model}",
-      "--max-tool-calls=0",
+      # Structured output is itself one tool call; every other tool is removed.
+      "--max-tool-calls=1",
+      *(f"--exclude-tools={tool}" for tool in _QWEN_TOOLS),
       "--json-schema",
       json.dumps(schema),
       "--max-session-turns=1",
@@ -140,7 +160,54 @@ def command(
       system,
       "-p",
     ]
+  if judge == "Codex":
+    return _codex(executable, model, prompt)
   return _muse(executable, model, prompt)
+
+
+# Codex has no single "no tools" switch: every tool-bearing feature is turned off, the user's
+# config (MCP servers, rules) is ignored and the run starts in an empty folder, so it cannot
+# read anything on disk. Checked 2026-12-01: asked to list files, it made no tool call.
+_CODEX_OFF = (
+  "shell_tool",
+  "unified_exec",
+  "apps",
+  "plugins",
+  "browser_use",
+  "browser_use_external",
+  "in_app_browser",
+  "skill_search",
+  "tool_suggest",
+  "sleep_tool",
+)
+
+
+def _codex(executable: str, model: str, prompt: Path) -> list[str]:
+  """One ephemeral Codex turn; the prompt comes on stdin and the answer is written to a file."""
+  disabled = [part for feature in _CODEX_OFF for part in ("--disable", feature)]
+  return [
+    executable,
+    "exec",
+    "--ephemeral",
+    "--skip-git-repo-check",
+    "--ignore-user-config",
+    "--ignore-rules",
+    "--sandbox",
+    "read-only",
+    "-C",
+    str(prompt.parent),
+    "-m",
+    model,
+    "-c",
+    'model_reasoning_effort="high"',
+    "-c",
+    'web_search="disabled"',
+    *disabled,
+    "--output-schema",
+    str(prompt.with_name("schema.json")),
+    "-o",
+    str(prompt.with_name("answer.json")),
+  ]
 
 
 def _muse(executable: str, model: str, prompt: Path) -> list[str]:
@@ -196,7 +263,7 @@ def envelope(judge: str, raw: str, model: str | None = None) -> tuple[str, str]:
   """Return the served identity and the final answer, discarding any other provider traces."""
   data = json.loads(raw)
   model = model or MODELS[judge]
-  if judge == "Muse":
+  if judge in {"Muse", "Codex"}:
     return model, json.dumps(data)
   if judge == "Qwen":
     last = data[-1]
@@ -240,9 +307,10 @@ def call(
     cmd = command(judge, schema, prompt, model=model, system=system)
     if judge == "Qwen":
       cmd.append(payload)
+    stdin = {"Claude": payload, "Codex": system + "\n" + payload}.get(judge, "")
     proc = subprocess.run(
       cmd,
-      input=payload if judge == "Claude" else "",
+      input=stdin,
       text=True,
       capture_output=True,
       cwd=folder,
@@ -250,7 +318,8 @@ def call(
       timeout=500,
       check=True,
     )
-  return envelope(judge, proc.stdout, model)
+    raw = (Path(folder) / "answer.json").read_text() if judge == "Codex" else proc.stdout
+  return envelope(judge, raw, model)
 
 
 def score(judge: str, rows: list[dict[str, object]], cache: Path) -> tuple[str, tuple[Score, ...]]:
