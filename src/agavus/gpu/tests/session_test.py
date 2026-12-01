@@ -8,7 +8,15 @@ import pytest
 from agavus.gpu import remote
 from agavus.gpu.box import BoxError, box_at, sha256
 from agavus.gpu.provider import _machine
-from agavus.gpu.session import Context, Plan, StageError, _connect, _training_message, _wait
+from agavus.gpu.session import (
+  Context,
+  Plan,
+  StageError,
+  _connect,
+  _training_message,
+  _wait,
+  gpu_lines,
+)
 from agavus.gpu.state import Tracker
 
 PORT = 34111
@@ -66,7 +74,7 @@ def test_local_hash_matches_the_standard(tmp_path: Path) -> None:
 
 
 def test_remote_snippets_target_the_run_folder() -> None:
-  assert "runs/agathe-sft-x-e1" in remote.train_status("agathe-sft-x-e1")
+  assert "runs/agathe-sft-x-e1" in remote.train_status("agathe-sft-x-e1", 0)
   assert "--epochs 1" in remote.start_training("agathe-sft-x-e1", "--epochs 1")
   assert remote.MODEL_SHA256 in remote.WEIGHTS
 
@@ -75,12 +83,12 @@ def test_a_run_that_never_started_reads_as_stopped() -> None:
   # Linux pgrep matches its parent shell, whose command line holds the pattern; the check once
   # reported "running" forever there. (macOS pgrep skips ancestors, so it passes here either way.)
   done = subprocess.run(
-    ["sh", "-c", remote.train_status("agathe-sft-never-started")],
+    ["sh", "-c", remote.train_status("agathe-sft-never-started", 0)],
     capture_output=True,
     text=True,
     check=False,
   )
-  assert done.stdout.splitlines()[:2] == ["stopped", "{}"]
+  assert done.stdout.splitlines()[:3] == ["stopped", "{}", "0"]
 
 
 def test_machine_price_is_read_from_either_endpoint_shape() -> None:
@@ -89,3 +97,10 @@ def test_machine_price_is_read_from_either_endpoint_shape() -> None:
   assert listed.price_per_hour_brl == single.price_per_hour_brl
   assert single.instance_id == "1" and single.port == PORT
   assert _machine({"pricing": {"hourlyRateBrl": True}}).price_per_hour_brl is None
+
+
+def test_gpu_log_keeps_readable_lines_only() -> None:
+  text = "Loading weights\r 10%|█         | 1/10 [00:01<00:09]\r100%|██████████| 10/10\n"
+  text += "{'loss': '2.266', 'grad_norm': '3.094'}\nstep 10/12 · loss 2.266 · lr 9.0e-05\n\n"
+  text += "\x1b[A\x1b[A{'eval_loss': '1.208'}\n"
+  assert gpu_lines(text) == ["Loading weights", "step 10/12 · loss 2.266 · lr 9.0e-05"]

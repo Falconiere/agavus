@@ -67,7 +67,7 @@ class TrainingArguments:
   per_device_train_batch_size: int = 8
   per_device_eval_batch_size: int = 8
   gradient_accumulation_steps: int = 1
-  gradient_checkpointing: bool = False
+  activation_checkpointing: bool = False
   bf16: bool = False
   logging_steps: float = 500
   eval_strategy: str = "no"

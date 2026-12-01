@@ -34,7 +34,7 @@ lab = [
 # installs its own CUDA build plus bitsandbytes.
 sft = [
     "torch>=2.7",
-    "transformers>=5",
+    "transformers>=5.24",  # activation_checkpointing
     "trl>=1.19",
     "peft>=0.22",
     "datasets>=4",

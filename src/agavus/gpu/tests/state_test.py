@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from typing import cast
 
-from agavus.gpu.state import HEARTBEAT, SESSION, STAGES, Tracker, heartbeat_from, training_from
+from agavus.gpu.state import LOG_LINES, LOG_TEXT, SESSION, STAGES, Tracker, training_from
 
 STEP, TOTAL = 120, 940
 
@@ -58,16 +58,31 @@ def test_training_block_comes_from_trainer_progress(tmp_path: Path) -> None:
   assert block["step"] == STEP and block["validation_loss"] is None
   tracker = Tracker(data_dir=tmp_path, run="r", training=block)
   tracker.save()
-  heartbeat = _read(tmp_path / HEARTBEAT)
-  assert heartbeat["stage"] == "training" and heartbeat["total_steps"] == TOTAL
+  saved = cast(dict[str, object], _read(tmp_path / SESSION)["training"])
+  assert saved["total_steps"] == TOTAL
 
 
-def test_no_heartbeat_before_the_first_step(tmp_path: Path) -> None:
-  Tracker(data_dir=tmp_path, run="r").save()
-  assert not (tmp_path / HEARTBEAT).exists()
-  assert heartbeat_from("r", {"total_steps": None}, failed=False) is None
+def test_log_keeps_the_newest_lines_and_drops_repeats(tmp_path: Path) -> None:
+  tracker = Tracker(data_dir=tmp_path, run="r")
+  tracker.begin("gpu", "Looking for a GPU")
+  tracker.say("gpu", "step 1/9")
+  tracker.say("gpu", "step 1/9")
+  tracker.say("mac", "x" * 1000)
+  for step in range(LOG_LINES):
+    tracker.say("gpu", f"line {step}")
+  tracker.save()
+  log = cast(list[dict[str, object]], _read(tmp_path / SESSION)["log"])
+  assert len(log) == LOG_LINES
+  assert log[-1]["text"] == f"line {LOG_LINES - 1}" and log[-1]["source"] == "gpu"
+  assert all(len(str(row["text"])) <= LOG_TEXT for row in log)
 
 
-def test_failure_marks_the_heartbeat_failed() -> None:
-  heartbeat = heartbeat_from("r", {"step": 3, "total_steps": 10, "stage": "training"}, failed=True)
-  assert heartbeat is not None and heartbeat["stage"] == "failed"
+def test_a_failure_is_logged_in_plain_words(tmp_path: Path) -> None:
+  tracker = Tracker(data_dir=tmp_path, run="r")
+  tracker.begin("connect", "Connecting")
+  tracker.fail("connect", "the training disk reported an error")
+  log = cast(list[dict[str, object]], _read(tmp_path / SESSION)["log"])
+  assert [row["text"] for row in log] == [
+    "Connecting",
+    "Failed: the training disk reported an error",
+  ]

@@ -63,7 +63,9 @@ the order.
 
 ## Progress and the dashboard
 
-The session writes `<data_dir>/lab/gpu-session/session.json` after every change (stages, plain
-message, GPU, cost, training numbers and loss history) and mirrors the step counts into
-`lab/depth-pilot/training.json`. On the machine it appends `=== stage` lines to
-`/workspace/local/session.log` for the Box panel. See [status.md](status.md).
+The session writes `<data_dir>/lab/gpu-session/session.json` after every change: stages, a plain
+message, GPU, cost, training numbers, loss history and `log`, the newest 300 lines from this Mac
+(`mac`: what the session is doing) and from the GPU (`gpu`: readable trainer lines such as
+`step 120/940 · loss 1.234 · lr 9.0e-05`; progress bars are dropped). While training, it reads
+the machine every 5 seconds. On the machine it appends `=== stage` lines to
+`/workspace/local/session.log`. See [status.md](status.md).

@@ -53,6 +53,26 @@ def now() -> str:
   return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
+def number(value: object) -> float | None:
+  """A metric as a float; transformers 5 may hand callbacks numbers formatted as strings."""
+  if isinstance(value, bool) or not isinstance(value, int | float | str):
+    return None
+  try:
+    return float(value)
+  except ValueError:
+    return None
+
+
+def readable(step: int, total: int, logs: dict[str, object]) -> str | None:
+  """One plain log line for the live view, e.g. `step 120/940 · loss 1.234 · lr 9.0e-05`."""
+  parts = []
+  for key, label in (("loss", "loss"), ("eval_loss", "validation loss"), ("learning_rate", "lr")):
+    value = number(logs.get(key))
+    if value is not None:
+      parts.append(f"{label} {value:.1e}" if key == "learning_rate" else f"{label} {value:.3f}")
+  return " · ".join([f"step {step}/{total}", *parts]) if parts else None
+
+
 class Progress(TrainerCallback):
   """Publish step, losses, learning rate, speed and ETA after every log line."""
 
@@ -93,16 +113,20 @@ class Progress(TrainerCallback):
     logs = kwargs.get("logs")
     if isinstance(logs, dict):
       self.record(state.global_step, logs)
+      line = readable(state.global_step, state.max_steps, logs)
+      if line is not None:
+        print(line, flush=True)
     self.publish(state, "training")
 
   def record(self, step: int, logs: dict[str, object]) -> None:
     """Keep the newest training and validation loss and append them to the chart history."""
-    if "loss" in logs:
-      self.last.update(loss=logs["loss"], learning_rate=logs.get("learning_rate"))
-      self.history.append({"step": step, "loss": logs["loss"], "validation_loss": None})
-    if "eval_loss" in logs:
-      self.last["validation_loss"] = logs["eval_loss"]
-      self.history.append({"step": step, "loss": None, "validation_loss": logs["eval_loss"]})
+    loss, validation = number(logs.get("loss")), number(logs.get("eval_loss"))
+    if loss is not None:
+      self.last.update(loss=loss, learning_rate=number(logs.get("learning_rate")))
+      self.history.append({"step": step, "loss": loss, "validation_loss": None})
+    if validation is not None:
+      self.last["validation_loss"] = validation
+      self.history.append({"step": step, "loss": None, "validation_loss": validation})
 
 
 def options() -> argparse.Namespace:
@@ -140,7 +164,7 @@ def config(args: argparse.Namespace) -> SFTConfig:
     per_device_train_batch_size=2,
     per_device_eval_batch_size=2,
     gradient_accumulation_steps=4,
-    gradient_checkpointing=True,
+    activation_checkpointing=True,
     bf16=True,
     max_length=args.seq,
     logging_steps=5,
@@ -187,7 +211,7 @@ def main() -> None:
   try:
     trainer.train(resume_from_checkpoint=str(checkpoints[-1]) if checkpoints else None)
     progress.publish(trainer.state, "evaluating")
-    progress.last["validation_loss"] = trainer.evaluate().get("eval_loss")
+    progress.last["validation_loss"] = number(trainer.evaluate().get("eval_loss"))
     trainer.save_model(str(args.out / "adapter"))
     tokenizer.save_pretrained(str(args.out / "adapter"))
   except BaseException:

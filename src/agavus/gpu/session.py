@@ -6,6 +6,7 @@ when it does, so a crashed or interrupted session resumes where it stopped.
 """
 
 import json
+import re
 import subprocess
 import time
 from collections.abc import Callable
@@ -22,7 +23,9 @@ NAME = "agavus-fluency"
 SSH_KEY_NAME = "gpu-macmini"
 DISK = "agavus-training"
 POLL_SECONDS = 15
-COST_EVERY = 20  # training polls between provider cost checks (about 5 min)
+TRAIN_POLL_SECONDS = 5  # the live log and progress refresh while training
+COST_EVERY = 60  # training polls between provider cost checks (about 5 min)
+_ESCAPES = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")  # cursor moves from nested progress bars
 _GONE = {"deleting", "deleted", "error", "failed"}
 type Outcome = tuple[str, bool]  # (plain-language detail, skipped because already done)
 
@@ -59,6 +62,7 @@ class Context:
   data_sha: str
   machine: Machine | None = None
   box: Box | None = None
+  log_offset: int = 0  # bytes of the machine's train.log already shown
   sleep: Callable[[float], None] = field(default=time.sleep)
 
   def remote(self) -> Box:
@@ -167,14 +171,29 @@ def _weights(ctx: Context) -> Outcome:
   return f"Downloaded and verified (sha256 {remote.MODEL_SHA256[:12]}…)", False
 
 
+def gpu_lines(text: str) -> list[str]:
+  """Readable trainer log lines: progress bars, terminal codes and raw dicts are dropped."""
+  plain = _ESCAPES.sub("", text).replace("\r", "\n")
+  lines = (line.strip() for line in plain.split("\n"))
+  return [line for line in lines if line and "%|" not in line and not line.startswith("{")]
+
+
 def _poll_training(ctx: Context, run: str) -> str:
-  out = ctx.remote().run(remote.train_status(run)).split("\n", 1)
-  status, body = out[0].strip(), out[1] if len(out) > 1 else "{}"
-  progress = json.loads(body or "{}")
+  """One SSH round trip: run status, progress and the new part of the machine's log."""
+  out = ctx.remote().run(remote.train_status(run, ctx.log_offset)).split("\n", 3)
+  status, body, size, text = [*out, "", "", "", ""][:4]
+  if int(size.strip() or 0) < ctx.log_offset:
+    ctx.log_offset = 0  # the log was replaced: read it again from the start
+  complete = text[: text.rfind("\n") + 1]  # a half-written last line waits for the next poll
+  ctx.log_offset += len(complete.encode("utf-8"))
+  for line in gpu_lines(complete):
+    ctx.tracker.say("gpu", line)
+  progress = json.loads(body.strip() or "{}")
   if isinstance(progress, dict) and "step" in progress:
     ctx.tracker.training = training_from(progress)
-    ctx.tracker.note(_training_message(ctx.tracker.training))
-  return status
+    ctx.tracker.message = _training_message(ctx.tracker.training)
+  ctx.tracker.save()
+  return status.strip()
 
 
 def _training_message(training: dict[str, object]) -> str:
@@ -198,7 +217,7 @@ def _train(ctx: Context) -> Outcome:
     polls += 1
     if polls % COST_EVERY == 0:
       _cost(ctx)
-    ctx.sleep(POLL_SECONDS)
+    ctx.sleep(TRAIN_POLL_SECONDS)
   return "Training finished", False
 
 

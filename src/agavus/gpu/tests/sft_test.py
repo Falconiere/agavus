@@ -6,7 +6,7 @@ from typing import cast
 
 from transformers import TrainerState
 
-from agavus.gpu.sft import VALID_ROWS, Progress, split
+from agavus.gpu.sft import VALID_ROWS, Progress, readable, split
 
 ROWS = 250
 STEP, TOTAL, LOSS, VALIDATION = 10, 100, 1.5, 1.4
@@ -55,3 +55,16 @@ def test_progress_records_losses_and_eta(tmp_path: Path) -> None:
     {"step": STEP, "loss": None, "validation_loss": VALIDATION},
   ]
   assert not path.with_suffix(".part").exists()
+
+
+def test_log_line_reads_plainly() -> None:
+  line = readable(STEP, TOTAL, {"loss": LOSS, "learning_rate": 9e-05, "grad_norm": True})
+  assert line == "step 10/100 · loss 1.500 · lr 9.0e-05"
+  assert readable(STEP, TOTAL, {"eval_loss": "1.4"}) == "step 10/100 · validation loss 1.400"
+  assert readable(STEP, TOTAL, {"train_runtime": 100.4}) is None
+
+
+def test_string_metrics_are_stored_as_numbers(tmp_path: Path) -> None:
+  progress = Progress(tmp_path / "progress.json", "run-1")
+  progress.record(STEP, {"eval_loss": "1.4", "loss": "n/a"})
+  assert progress.last["validation_loss"] == VALIDATION and "loss" not in progress.last

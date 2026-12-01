@@ -1,7 +1,7 @@
 """The session's progress record: `<data_dir>/lab/gpu-session/session.json` (docs/status.md).
 
-Written atomically after every change so the dashboard can poll it every second. The same
-numbers are mirrored into the older `lab/depth-pilot/training.json` heartbeat.
+Written atomically after every change so the dashboard can poll it every second. `log` holds the
+newest LOG_LINES lines from this Mac and from the GPU, oldest first.
 """
 
 import json
@@ -11,7 +11,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 SESSION = Path("lab/gpu-session/session.json")
-HEARTBEAT = Path("lab/depth-pilot/training.json")
+LOG_LINES = 300
+LOG_TEXT = 400
 # (key, title) in run order; the dashboard explains each key in plain language.
 STAGES: tuple[tuple[str, str], ...] = (
   ("preflight", "Check the training data on this Mac"),
@@ -24,7 +25,6 @@ STAGES: tuple[tuple[str, str], ...] = (
   ("fetch", "Save the adapter to the training disk"),
   ("finish", "Finish and report the cost"),
 )
-_HEARTBEAT_STAGES = {"training", "evaluating", "complete", "failed"}
 type Json = dict[str, object]
 
 
@@ -53,6 +53,7 @@ class Tracker:
   cost: Json = field(default_factory=lambda: {"charged_brl": None, "hours": None})
   training: Json | None = None
   stages: list[Json] = field(default_factory=list)
+  log: list[Json] = field(default_factory=list)
 
   def __post_init__(self) -> None:
     self.stages = [
@@ -70,24 +71,36 @@ class Tracker:
   def _row(self, key: str) -> Json:
     return next(row for row in self.stages if row["key"] == key)
 
+  def say(self, source: str, text: str) -> None:
+    """Append one log line (not saved yet); a repeat of the previous line is dropped."""
+    text = text.strip()[:LOG_TEXT]
+    last = self.log[-1] if self.log else {}
+    if text and (last.get("source"), last.get("text")) != (source, text):
+      self.log.append({"at": now(), "source": source, "text": text})
+      del self.log[:-LOG_LINES]
+
   def begin(self, key: str, message: str) -> None:
     self.stage, self.message = key, message
     self._row(key).update(status="running", started_at=now())
+    self.say("mac", message)
     self.save()
 
   def note(self, message: str) -> None:
     self.message = message
     self._row(self.stage)["detail"] = message
+    self.say("mac", message)
     self.save()
 
   def finish(self, key: str, detail: str, *, skipped: bool = False) -> None:
     self._row(key).update(status="skipped" if skipped else "done", detail=detail, finished_at=now())
     self.message = detail
+    self.say("mac", detail)
     self.save()
 
   def fail(self, key: str, reason: str) -> None:
     self.state, self.message = "failed", reason
     self._row(key).update(status="failed", detail=reason, finished_at=now())
+    self.say("mac", f"Failed: {reason}")
     self.save()
 
   def complete(self, message: str) -> None:
@@ -105,13 +118,11 @@ class Tracker:
       "gpu": self.gpu,
       "cost": self.cost,
       "training": self.training,
+      "log": self.log,
     }
 
   def save(self) -> None:
     write_json(self.data_dir / SESSION, self.document())
-    heartbeat = heartbeat_from(self.run, self.training, failed=self.state == "failed")
-    if heartbeat is not None:
-      write_json(self.data_dir / HEARTBEAT, heartbeat)
 
 
 def training_from(progress: Json) -> Json:
@@ -130,19 +141,3 @@ def training_from(progress: Json) -> Json:
   block: Json = {key: progress.get(key) for key in keys}
   block["stage"] = progress.get("stage")
   return block
-
-
-def heartbeat_from(run: str, training: Json | None, *, failed: bool) -> Json | None:
-  """The older heartbeat format, only once the trainer has reported a step."""
-  if training is None or not isinstance(training.get("total_steps"), int):
-    return None
-  stage = "failed" if failed else str(training.get("stage") or "training")
-  return {
-    "run": run,
-    "stage": stage if stage in _HEARTBEAT_STAGES else "training",
-    "step": training.get("step"),
-    "total_steps": training.get("total_steps"),
-    "seconds_per_step": training.get("seconds_per_step"),
-    "validation_loss": training.get("validation_loss"),
-    "updated_at": now(),
-  }

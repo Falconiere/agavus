@@ -57,14 +57,19 @@ def session_name(run: str) -> str:
   return "agathe-" + run.replace(".", "_").replace(":", "_")
 
 
-def train_status(run: str) -> str:
-  """'done', 'running' or 'stopped', plus the latest progress JSON on the next line."""
+def train_status(run: str, offset: int) -> str:
+  """Line 1: 'done', 'running' or 'stopped'. Line 2: progress JSON. Line 3: train.log size.
+  Then the log text after byte `offset` (from the start if the log was replaced), at most 64 KB.
+  """
   folder = run_dir(run)
   return (
     f"if test -f {folder}/DONE; then echo done; "
     f"elif tmux has-session -t ={session_name(run)} 2>/dev/null; then echo running; "
     "else echo stopped; fi; "
-    f"cat {folder}/progress.json 2>/dev/null || echo '{{}}'"
+    f"tr -d '\\n' < {folder}/progress.json 2>/dev/null || printf '{{}}'; echo; "
+    f"size=$(stat -c %s {folder}/train.log 2>/dev/null || echo 0); echo $size; "
+    f"start={offset + 1}; test $size -lt {offset} && start=1; "
+    f"tail -c +$start {folder}/train.log 2>/dev/null | head -c 65536"
   )
 
 
