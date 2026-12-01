@@ -92,6 +92,8 @@ def index(data: Path, out: Path) -> int:
   """Embed the redacted chunks into the unified store's research index (kind `case`)."""
   rows = [json.loads(line) for line in (out / "chunks.jsonl").open(encoding="utf-8")]
   research.index_all(data, passages(rows), "case")
+  tags = {f"caso:{row['note']}": ["fonte:caso", f"tipo:{row['kind']}"] for row in rows}
+  research.tag_documents(data, "case", tags)
   return 0
 
 

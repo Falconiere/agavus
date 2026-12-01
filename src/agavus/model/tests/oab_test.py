@@ -63,3 +63,20 @@ def test_index_passages_skip_held_out_pages_and_annulled_questions(tmp_path: Pat
   assert [p.origin for p in found] == ["fgv:old.pdf#p1", "oab_exams:2018-25_12"]
   assert all(p.kind == "oab" for p in found)
   assert found[1].text.endswith("Gabarito oficial: (C) c")
+
+
+def test_fgv_files_are_labelled_by_type_and_exam() -> None:
+  assert oab.fgv_labels("x_OAB%2042%20-%20PADR%C3%83O%20DE%20RESPOSTA.pdf") == [
+    "fonte:fgv",
+    "tipo:padrao-de-resposta",
+    "exame:42",
+  ]
+  assert oab.fgv_labels("GABARITOS%20DEFINITIVOS_XXXVI_EXAME_DE_ORDEM.pdf")[1:] == [
+    "tipo:gabarito",
+    "exame:36",
+  ]
+  assert oab.fgv_labels("Caderno de Prova - Tipo 2.pdf", "XXX EXAME DE ORDEM") == [
+    "fonte:fgv",
+    "tipo:caderno",
+    "exame:30",
+  ]

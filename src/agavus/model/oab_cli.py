@@ -16,14 +16,15 @@ from pathlib import Path
 import httpx
 
 from agavus.config.settings import load_settings
-from agavus.corpus.anonymize import contains_personal_data
 from agavus.model import oab_dialogues
 from agavus.model.dialogues.review_batch import call
 from agavus.model.oab import (
   FOLDER,
   SOURCES,
+  clean_page,
   extract,
   fetch,
+  labels,
   passages,
   pdf_pages,
   questions,
@@ -44,7 +45,7 @@ def statute_retriever(data: Path) -> Callable[[str], list[str]]:
 
   def retrieve(question: str) -> list[str]:
     with lock:
-      found = research.nearest(db, encoder, question[:2000], kinds=("statute",), limit=3)
+      found = research.nearest(db, encoder, question[:2000], research.Scope(kinds=("statute",)))
     return [f"{p.origin}: {p.text[:1200]}" for p in found]
 
   return retrieve
@@ -65,32 +66,56 @@ def build_dialogues(data: Path, limit: int) -> int:
   return 0
 
 
-def add_pdf(data: Path, source: Path, credit: str, kind: str = "oab") -> int:
-  """Copy one owner-supplied PDF in (raw kept, SHA-256 recorded), then embed its pages."""
+def add_pdf(
+  data: Path, source: Path, credit: str, kind: str = "oab", tags: tuple[str, ...] = ()
+) -> int:
+  """Copy one owner-supplied PDF in (raw kept, SHA-256 recorded), then embed its pages.
+
+  Contact details in headers and footers (authors' emails, phones) are blanked first, so a page
+  is only skipped when personal data remains; the counts are always printed. Rerunning the same
+  file adds nothing twice.
+  """
   folder = data / FOLDER / "extra"
   folder.mkdir(parents=True, exist_ok=True)
   raw = source.read_bytes()
   digest = hashlib.sha256(raw).hexdigest()
-  target = folder / f"{digest[:12]}-{source.name}"
-  target.write_bytes(raw)
-  entry = {"file": target.name, "sha256": digest, "bytes": len(raw), "credit": credit, "kind": kind}
-  with (folder / "manifest.jsonl").open("a", encoding="utf-8") as manifest:
-    manifest.write(json.dumps(entry, ensure_ascii=False) + "\n")
+  prefix = f"{digest[:12]}-"
+  target = folder / (source.name if source.name.startswith(prefix) else prefix + source.name)
+  manifest = folder / "manifest.jsonl"
+  known = manifest.read_text(encoding="utf-8") if manifest.is_file() else ""
+  if digest not in known:
+    target.write_bytes(raw)
+    entry = {
+      "file": target.name,
+      "sha256": digest,
+      "bytes": len(raw),
+      "credit": credit,
+      "kind": kind,
+    }
+    with manifest.open("a", encoding="utf-8") as handle:
+      handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+  texts = [clean_page(text) for text in pdf_pages(target)]
   found = [
     research.Passage(kind=kind, origin=f"extra:{target.name}#p{page}", text=text, credit=credit)
-    for page, text in enumerate(pdf_pages(target), 1)
-    if text and not contains_personal_data(text)
+    for page, text in enumerate(texts, 1)
+    if text
   ]
   research.index_all(data, found, kind)
-  return 0
+  research.tag_documents(data, kind, {f"extra:{target.name}": [*tags, f"fonte:{kind}"]})
+  print(f"{target.name}: {len(found)} of {len(texts)} pages indexed, labels {list(tags)}")
+  return 0 if found else 1
 
 
 def main(argv: list[str] | None = None) -> int:
   parser = argparse.ArgumentParser(prog="python -m agavus.model.oab_cli", description=__doc__)
-  parser.add_argument("command", choices=["fetch", "extract", "index", "dialogues", "add"])
+  parser.add_argument("command", choices=["fetch", "extract", "index", "dialogues", "add", "label"])
   parser.add_argument("--limit", type=int, default=100, help="questions to process (dialogues)")
   parser.add_argument("--pdf", type=Path, help="PDF to add (add)")
   parser.add_argument("--credit", default="", help="author, publisher and license (add)")
+  parser.add_argument(
+    "--label", action="append", default=[], help="subject label, e.g. assunto:guarda (add, label)"
+  )
+  parser.add_argument("--file", help="an already added file name from the manifest (label)")
   parser.add_argument(
     "--kind",
     choices=["oab", "reference"],
@@ -105,7 +130,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.pdf is None or not args.credit.strip():
       print("add needs --pdf and --credit", file=sys.stderr)
       return 2
-    return add_pdf(data, args.pdf, args.credit, args.kind)
+    return add_pdf(data, args.pdf, args.credit, args.kind, tuple(args.label))
+  if args.command == "label":
+    if not args.file or not args.label:
+      print("label needs --file and at least one --label", file=sys.stderr)
+      return 2
+    research.tag_documents(data, args.kind, {f"extra:{args.file}": list(args.label)})
+    return 0
   if args.command == "dialogues":
     return build_dialogues(data, args.limit)
   if args.command == "fetch":
@@ -116,6 +147,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"FGV PDFs: {kept} for training, {held} held out for evaluation -> {pages}")
   else:
     research.index_all(data, passages(pages, exams), "oab")
+    research.tag_documents(data, "oab", labels(pages, exams))
   return 0
 
 

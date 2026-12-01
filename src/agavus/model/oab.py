@@ -19,7 +19,7 @@ import httpx
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
-from agavus.corpus.anonymize import contains_personal_data
+from agavus.corpus.anonymize import anonymize, contains_personal_data
 from agavus.retrieve import research
 
 ROWS = "https://datasets-server.huggingface.co/rows"
@@ -190,13 +190,24 @@ def extract(folder: Path, target: Path) -> tuple[int, int]:
   return kept, held
 
 
+def clean_page(text: str) -> str:
+  """The page unchanged when it is clean; otherwise with contact details (emails, phones, tax
+  ids) blanked; '' when personal data still remains. Clean pages stay byte-identical, so pages
+  already in the index never conflict with a rerun."""
+  if not text.strip() or not contains_personal_data(text):
+    return text.strip() and text
+  cleaned = anonymize(text)
+  return "" if contains_personal_data(cleaned) else cleaned
+
+
 def passages(pages: Path, exams: Path) -> Iterator[research.Passage]:
   """Index passages: training-side FGV pages and older dataset questions with their key."""
   for line in pages.open(encoding="utf-8"):
     row = json.loads(line)
-    if not row["held_out"] and not contains_personal_data(row["text"]):
+    text = clean_page(row["text"])
+    if not row["held_out"] and text:
       origin = f"fgv:{row['file']}#p{row['page']}"
-      yield research.Passage(kind="oab", origin=origin, text=row["text"], credit=CREDIT)
+      yield research.Passage(kind="oab", origin=origin, text=text, credit=CREDIT)
   for question in questions(exams):
     if trainable(question):
       answer = question.options[LETTERS.index(question.answer)]
@@ -204,3 +215,33 @@ def passages(pages: Path, exams: Path) -> Iterator[research.Passage]:
       yield research.Passage(
         kind="oab", origin=f"oab_exams:{question.id}", text=text, credit=CREDIT
       )
+
+
+def fgv_labels(name: str, first_page: str = "") -> list[str]:
+  """Subject labels for one FGV file: source, document type and exam number when known."""
+  lower = name.lower().replace("%20", " ")
+  kind = (
+    "tipo:padrao-de-resposta"
+    if "padr" in lower or "justificado" in lower
+    else "tipo:gabarito"
+    if "gabarito" in lower
+    else "tipo:caderno"
+    if "caderno" in lower or "tipo" in lower
+    else "tipo:outro"
+  )
+  number = exam_number(name) or exam_number(first_page)
+  return ["fonte:fgv", kind, *([f"exame:{number}"] if number else [])]
+
+
+def labels(pages: Path, exams: Path) -> dict[str, list[str]]:
+  """{document: labels} for everything `passages` indexes (documents are origins without #)."""
+  found: dict[str, list[str]] = {}
+  for line in pages.open(encoding="utf-8"):
+    row = json.loads(line)
+    if not row["held_out"] and f"fgv:{row['file']}" not in found:
+      first = row["text"][:3000] if row["page"] == 1 else ""
+      found[f"fgv:{row['file']}"] = fgv_labels(row["file"], first)
+  for question in questions(exams):
+    if trainable(question):
+      found[f"oab_exams:{question.id}"] = ["fonte:oab-exams", f"area:{question.area.lower()}"]
+  return found

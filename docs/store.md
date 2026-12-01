@@ -86,6 +86,14 @@ with changed content raises a conflict.
 The local chat offers **Pesquisar no acervo** when its search service is available.
 It returns numbered excerpts and source credits. The search runs without generating an answer.
 
+Every document can carry labels in `rag_labels` (a document is a passage origin without its
+`#page` suffix). The vocabulary is `assunto:` (subject, e.g. `assunto:ausencia-paterna`),
+`area:`, `tipo:`, `fonte:`, `exame:` and, for the Maria da Penha debate, `perspectiva:`
+(`protecao`, `neutra` or `defesa`) so the balance of sources stays visible. `--label
+assunto:guarda` restricts a lookup to labelled documents; a label never widens the kinds a lookup
+may read. Indexing labels FGV files, OAB questions and the private case automatically; owner PDFs
+get labels with `python -m agavus.model.oab_cli add … --label …` or `label --file … --label …`.
+
 Use `--kind statute` for official law, `--kind publication` for scholarship or
 `--kind reference` for historical and encyclopedic references. Local review also supports
 `asr-review`, `example` and `validation`. These collections stay outside the default lookup.

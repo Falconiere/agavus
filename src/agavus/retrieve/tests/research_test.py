@@ -8,7 +8,7 @@ import pytest
 from tokenizers import Tokenizer, models, pre_tokenizers
 
 from agavus.retrieve.encoder import FloatArray, OnnxEncoder, split_passage
-from agavus.retrieve.research import Passage, nearest, prepare, put
+from agavus.retrieve.research import Passage, Scope, document, nearest, prepare, put, tag
 
 MAX_TOKENS = 8
 
@@ -45,12 +45,12 @@ def test_attributed_sources_deduplicate_reruns_and_default_to_citable_kinds() ->
   )
   put(db, encoder, passages)
   put(db, encoder, passages)
-  found = nearest(db, encoder, "qual medida?", limit=3)
+  found = nearest(db, encoder, "qual medida?", Scope(limit=3))
   assert {(item.origin, item.credit) for item in found} == {
     ("Lei 11.340/2006, art. 22", "Planalto"),
     ("TJDFT-public", "TJDFT"),
   }
-  assert nearest(db, encoder, "qual medida?", kinds=("asr-review",)) == [passages[2]]
+  assert nearest(db, encoder, "qual medida?", Scope(kinds=("asr-review",))) == [passages[2]]
 
 
 def test_split_passage_preserves_characters_with_the_encoder_prefix() -> None:
@@ -73,4 +73,26 @@ def test_existing_source_cannot_change_its_fragment_count() -> None:
   put(db, encoder, (original,))
   with pytest.raises(ValueError):
     put(db, encoder, (Passage("statute", original.origin, " palavra" * 20, "Planalto"),))
-  assert nearest(db, encoder, "consulta", kinds=("statute",)) == [original]
+  assert nearest(db, encoder, "consulta", Scope(kinds=("statute",))) == [original]
+
+
+def test_labels_select_whole_documents_and_never_widen_the_kinds() -> None:
+  db = sqlite3.connect(":memory:")
+  encoder = AxisEncoder()
+  prepare(db)
+  pages = (
+    Passage("reference", "extra:a.pdf#p1", "medida protetiva página um", "A"),
+    Passage("reference", "extra:a.pdf#p2", "medida protetiva página dois", "A"),
+    Passage("reference", "extra:b.pdf#p1", "medida protetiva outra obra", "B"),
+    Passage("statute", "Lei 11.340/2006, art. 22", "medida protetiva", "Planalto"),
+  )
+  put(db, encoder, pages)
+  tag(db, "reference", [document("extra:a.pdf#p1")], ["Assunto:Guarda", " "])
+  scope = Scope(kinds=("reference",), limit=5, label="assunto:guarda")
+  assert {p.origin for p in nearest(db, encoder, "medida?", scope)} == {
+    "extra:a.pdf#p1",
+    "extra:a.pdf#p2",
+  }
+  assert nearest(db, encoder, "medida?", Scope(kinds=("statute",), label="assunto:guarda")) == []
+  labels = db.execute("SELECT label FROM rag_labels").fetchall()
+  assert labels == [("assunto:guarda",)]
