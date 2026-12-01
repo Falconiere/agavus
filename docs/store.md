@@ -58,4 +58,29 @@ anytime. Stdlib only — no lab/product imports.
 
 1. Registry (implemented): models/runs/items/transcripts/scores/verdicts/decisions.
 2. DB-backed scoring surface (later): the eval page reads/writes the store.
-3. Knowledge import for RAG (later): provenance + license + LGPD scan mandatory.
+3. Local research retrieval stores attributed passages and versioned vectors in this database.
+
+## Search the local research index
+
+Run `uv run python -m agavus.retrieve.research "Como funciona a guarda compartilhada?"`
+to see the original statutory and publication passages with their citations. The command uses
+the pinned multilingual E5 encoder. Each distinct passage text has one vector per encoder
+revision. Each occurrence keeps its own citation and credit. An existing source coordinate
+with changed content raises a conflict.
+
+Use `--kind statute` for official law, `--kind publication` for scholarship or
+`--kind reference` for historical and encyclopedic references. Local review also supports
+`asr-review`, `example` and `validation`. These collections stay outside the default lookup.
+Validation material is reserved for evaluation. Automatic transcripts carry source timestamps.
+
+The importer accepts a UTF-8 JSONL file through `--import-jsonl FILE`. Each line specifies
+`kind`, `origin`, `text` and `credit`. Record the author or institution, license and edition
+in the credit, and the page, article or timestamp in the origin. Import screened sources only.
+The importer checks for residual personal data and commits each batch to the existing store.
+Rerunning an interrupted import reuses completed vectors.
+
+The private training collection uses a separate 64-dimensional latent semantic index in the
+same database. Court records are screened for scope, secrecy and residual identifiers.
+The basis is fitted on the training partition. Reserved cases stay out of training selection.
+Private web records share that basis. The default legal and publication lookup cannot read
+either collection. The local dashboard reports these as documents and E5 entries as passages.

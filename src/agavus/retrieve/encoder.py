@@ -57,11 +57,31 @@ def onnx_model(model: Path, tokenizer: Path) -> tuple[Tokenizer, InferenceSessio
   return loaded, InferenceSession(str(model), providers=["CPUExecutionProvider"])
 
 
+def split_passage(tokenizer: Tokenizer, text: str) -> list[str]:
+  """Keep every source character while fitting each E5 passage and its prefix."""
+  parts: list[str] = []
+  prefix = "passage: "
+  while text:
+    encoded = tokenizer.encode(prefix + text)
+    if not encoded.overflowing:
+      break
+    end = max(end for _, end in encoded.offsets) - len(prefix)
+    if not 0 < end < len(text):
+      raise ValueError("token budget cannot accommodate a passage")
+    parts.append(text[:end])
+    text = text[end:]
+  return [*parts, text]
+
+
 class OnnxEncoder:
   """E5 encoder: prefix, mean pooling over tokens, L2 normalization."""
 
   def __init__(self, folder: Path) -> None:
     self._tokenizer, self._session = onnx_model(folder / MODEL_FILE, folder / TOKENIZER_FILE)
+
+  def passage_parts(self, text: str) -> list[str]:
+    """Split source passages using the same tokenizer and limit as inference."""
+    return split_passage(self._tokenizer, text)
 
   def encode_queries(self, texts: Sequence[str]) -> FloatArray:
     """One unit vector per question."""
