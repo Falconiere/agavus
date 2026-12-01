@@ -48,18 +48,20 @@ def prepare(db: sqlite3.Connection) -> None:
 def put(db: sqlite3.Connection, encoder: Encoder, passages: Sequence[Passage]) -> None:
   """Index a batch atomically. Identical text shares a vector across citations and reruns."""
   texts: dict[str, str] = {}
-  sources = []
+  groups = []
   for p in passages:
     if p.kind not in KINDS or not all(x.strip() for x in (p.origin, p.credit, p.text)):
       raise ValueError("invalid passage or missing source attribution")
     if contains_personal_data(p.text):
       raise ValueError("passage failed the residual privacy scan")
     pieces = encoder.passage_parts(p.text) if isinstance(encoder, OnnxEncoder) else [p.text]
+    sources = []
     for i, text in enumerate(pieces, 1):
       digest = hashlib.sha256(text.encode()).hexdigest()
       texts[digest] = text
       origin = p.origin if len(pieces) == 1 else f"{p.origin} · fragmento {i}/{len(pieces)}"
-      sources.append((p.kind, origin, p.credit, MODEL_VERSION, digest))
+      sources.append((origin, p.credit, digest))
+    groups.append((p.kind, p.origin, sources))
   missing = [
     key
     for key in texts
@@ -77,16 +79,20 @@ def put(db: sqlite3.Connection, encoder: Encoder, passages: Sequence[Passage]) -
       vectors.append((MODEL_VERSION, key, texts[key], v.tobytes()))
   with db:
     db.executemany("INSERT OR IGNORE INTO rag_vectors VALUES(?,?,?,?)", vectors)
-    for kind, origin, credit, version, digest in sources:
+    for kind, root, refs in groups:
+      prefix = f"{root} · fragmento "
+      # Both lookups use the source-coordinate index, including across a change in fragment count.
       existing = db.execute(
-        "SELECT credit,digest FROM rag_sources WHERE kind=? AND origin=? AND model=?",
-        (kind, origin, version),
-      ).fetchone()
-      if existing is not None and tuple(existing) != (credit, digest):
-        raise ValueError(f"conflicting source revision for {origin}")
-      db.execute(
+        """SELECT origin,credit,digest FROM rag_sources WHERE kind=? AND model=? AND origin=?
+           UNION ALL SELECT origin,credit,digest FROM rag_sources
+            WHERE kind=? AND model=? AND origin>=? AND origin<?""",
+        (kind, MODEL_VERSION, root, kind, MODEL_VERSION, prefix, prefix + "\uffff"),
+      ).fetchall()
+      if existing and set(map(tuple, existing)) != set(refs):
+        raise ValueError(f"conflicting source revision for {root}")
+      db.executemany(
         "INSERT OR IGNORE INTO rag_sources VALUES(?,?,?,?,?)",
-        (kind, origin, credit, version, digest),
+        [(kind, ref, credit, MODEL_VERSION, digest) for ref, credit, digest in refs],
       )
 
 
