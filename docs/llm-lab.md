@@ -170,6 +170,9 @@ prompt, chat history, SQLite, or the legal search corpus. It emits a literal bla
 only when an exact normalized multi-word phrase from the question occurs in that paragraph, with
 `Documento enviado, parágrafo N`; otherwise it defers. The UI and metrics label this as ephemeral
 document retrieval, never as native model context or an official legal source.
+A PDF goes as the raw `application/pdf` body with the question percent-encoded in the
+`X-Agathe-Question` header; `pypdf` extracts each page's text and the citation adds
+`página P`. An unreadable PDF gets a 400 error.
 
 The opt-in **Testar o português do modelo** panel is separate again: it calls
 `POST /api/fluency` with only one pre-reviewed neutral `prompt_id` (cumprimento, reformulação

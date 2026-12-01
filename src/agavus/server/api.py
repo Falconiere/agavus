@@ -4,10 +4,15 @@ import json
 import re
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
+from io import BytesIO
 from pathlib import Path
 from time import perf_counter
 from typing import Protocol, runtime_checkable
+from urllib.parse import unquote
 from wsgiref.types import StartResponse, WSGIApplication, WSGIEnvironment
+
+from pypdf import PdfReader
+from pypdf.errors import PyPdfError
 
 from agavus.answer.compose import Answer
 from agavus.corpus.statutes import STATUTES
@@ -187,6 +192,7 @@ def extractive_answer(
     elif extractor is None:
       raise ValueError(NO_EXTRACTOR)
   extra: dict[str, object] = {"seconds": perf_counter() - began, "extractive": True}
+  extra |= {"used": 0, "generated": False}
   extra |= {"score": None if choice is None else round(choice.score, 3)}
   if shown == HELP:
     extra["help"] = True
@@ -272,18 +278,23 @@ def _excerpt(paragraph: str, phrase: tuple[str, ...]) -> str | None:
 
 
 def document_answer(
-  model: AgatheModel, document: str, question: str
+  model: AgatheModel, document: str | Sequence[str], question: str
 ) -> tuple[str, list[dict[str, str]], dict[str, object]]:
-  """Quote one uploaded-document paragraph with its local reference, or defer."""
-  tokens = len(encode(model.tokenizer, document))
+  """Quote one uploaded-document paragraph with its local reference, or defer.
+
+  A sequence is a PDF's page texts; its citation adds the one-based page.
+  """
+  pages = [document] if isinstance(document, str) else list(document)
+  tokens = sum(len(encode(model.tokenizer, page)) for page in pages)
   if tokens > MAX_DOCUMENT_TOKENS:
     raise ValueError("O documento excede 1.000.000 tokens do modelo.")
   began = perf_counter()
-  choice: tuple[int, str, tuple[str, ...]] | None = None
-  for number, paragraph in _paragraphs(document):
-    phrase = _matched_phrase(paragraph, question)
-    if phrase is not None and (choice is None or len(phrase) > len(choice[2])):
-      choice = number, paragraph, phrase
+  choice: tuple[int, int, str, tuple[str, ...]] | None = None
+  for page_number, page in enumerate(pages, start=1):
+    for number, paragraph in _paragraphs(page):
+      phrase = _matched_phrase(paragraph, question)
+      if phrase is not None and (choice is None or len(phrase) > len(choice[3])):
+        choice = page_number, number, paragraph, phrase
   metrics: dict[str, object] = {
     "characters": 0,
     "seconds": perf_counter() - began,
@@ -295,33 +306,68 @@ def document_answer(
   if choice is None:
     metrics["characters"] = len(NOT_FOUND)
     return NOT_FOUND, [], metrics
-  number, paragraph, phrase = choice
+  page_number, number, paragraph, phrase = choice
   excerpt = _excerpt(paragraph, phrase)
   if excerpt is None:
     metrics["characters"] = len(NOT_FOUND)
     return NOT_FOUND, [], metrics
-  shown = f"{excerpt}\n\nFonte: documento, parágrafo {number}."
-  metrics["characters"] = len(shown)
   source = {"name": "Documento enviado", "number": str(number), "origin_ref": f"document:{number}"}
+  where = f"parágrafo {number}"
+  if not isinstance(document, str):
+    where = f"página {page_number}, {where}"
+    source |= {"page": str(page_number), "origin_ref": f"document:{page_number}:{number}"}
+  shown = f"{excerpt}\n\nFonte: documento, {where}."
+  metrics["characters"] = len(shown)
   return shown, [source], metrics
+
+
+def _media_type(env: WSGIEnvironment) -> str:
+  """The request media type without parameters."""
+  return str(env.get("CONTENT_TYPE", "")).partition(";")[0].strip().lower()
+
+
+def _raw_body(env: WSGIEnvironment, maximum: int) -> bytes:
+  """Read one nonempty request body of at most `maximum` bytes."""
+  length = int(env.get("CONTENT_LENGTH") or 0)
+  if not 0 < length <= maximum:
+    raise ValueError
+  return bytes(env["wsgi.input"].read(length))
 
 
 def _body(env: WSGIEnvironment, maximum: int) -> dict[str, object]:
   """Read one bounded JSON object from a WSGI request."""
-  length = int(env.get("CONTENT_LENGTH") or 0)
-  media_type = env.get("CONTENT_TYPE", "").partition(";")[0].strip().lower()
-  if not 0 < length <= maximum or media_type != "application/json":
+  if _media_type(env) != "application/json":
     raise ValueError
-  body = json.loads(env["wsgi.input"].read(length))
+  body = json.loads(_raw_body(env, maximum))
   if not isinstance(body, dict):
     raise ValueError
   return body
 
 
-def _document_response(model: AgatheModel, body: dict[str, object]) -> Iterable[bytes]:
-  """Serialize a document-only retrieval result as the normal NDJSON response."""
-  document, question = body["document"], body["question"]
-  if not isinstance(document, str) or not isinstance(question, str) or not document or not question:
+def _pdf_pages(data: bytes) -> list[str]:
+  """Extract each page's text from an uploaded PDF; unreadable files raise ValueError."""
+  try:
+    return [page.extract_text() for page in PdfReader(BytesIO(data)).pages]
+  except PyPdfError as error:
+    raise ValueError("PDF ilegível") from error
+
+
+def _document_response(model: AgatheModel, env: WSGIEnvironment) -> Iterable[bytes]:
+  """Serialize a document-only retrieval result as the normal NDJSON response.
+
+  A JSON body carries `document` and `question`; a PDF body takes the question from the
+  percent-encoded X-Agathe-Question header, since non-ASCII header bytes are not portable.
+  """
+  document: object
+  if _media_type(env) == "application/pdf":
+    question: object = unquote(str(env.get("HTTP_X_AGATHE_QUESTION", "")))
+    document = _pdf_pages(_raw_body(env, MAX_DOCUMENT_BODY))
+  else:
+    body = _body(env, MAX_DOCUMENT_BODY)
+    document, question = body["document"], body["question"]
+    if not isinstance(document, str):
+      raise ValueError
+  if not isinstance(question, str) or not document or not question.strip():
     raise ValueError
   shown, sources, metrics = document_answer(model, document, question)
   return [_line({"text": shown}), _line({"metrics": metrics, "sources": sources})]
@@ -333,10 +379,10 @@ def _special_route(
   """Serve the two scoped tools with the body limit and validation for each."""
   document = env["PATH_INFO"] == "/api/document"
   try:
-    body = _body(env, MAX_DOCUMENT_BODY if document else MAX_BODY)
     if document:
-      response = _document_response(model, body)
+      response = _document_response(model, env)
     else:
+      body = _body(env, MAX_BODY)
       prompt_id = body.get("prompt_id")
       if (
         set(body) != {"prompt_id"}
@@ -348,7 +394,7 @@ def _special_route(
   except (ValueError, TypeError, KeyError):
     respond("400 Bad Request", headers)
     message = (
-      "Envie documento e pergunta em JSON até 1.000.000 tokens."
+      "Envie um PDF ou documento e pergunta em JSON até 1.000.000 tokens."
       if document
       else "Escolha um teste de português disponível."
     )

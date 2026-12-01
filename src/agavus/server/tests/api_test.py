@@ -6,8 +6,10 @@ import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
+from http import HTTPStatus
 from pathlib import Path
 from threading import Thread
+from urllib.parse import quote
 from wsgiref.simple_server import make_server
 from wsgiref.types import WSGIApplication
 
@@ -16,7 +18,7 @@ import pytest
 
 from agavus.answer.compose import Answer
 from agavus.corpus.statutes import STATUTES
-from agavus.model.agathe import framed, start
+from agavus.model.agathe import start
 from agavus.model.passages import Extractor
 from agavus.model.report import SAMPLE_CHARS
 from agavus.model.sft_context import NOT_FOUND
@@ -41,6 +43,35 @@ MESSAGES = [
   {"role": "user", "text": "um"},
 ]
 TURNS = "<|user|>um papel<|end|><|assistant|>papel<|end|><|user|>um<|end|><|assistant|>"
+
+
+def _pdf(pages: tuple[str, str]) -> bytes:
+  """A two-page PDF with plain synthetic text streams, assembled without a PDF dependency."""
+  objects = [
+    b"<< /Type /Catalog /Pages 2 0 R >>",
+    b"<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>",
+  ]
+  for number, text in enumerate(pages):
+    stream = 4 + number * 2
+    payload = f"BT /F1 12 Tf 72 720 Td ({text}) Tj ET".encode()
+    objects += [
+      b"<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 7 0 R >> >> "
+      + f"/Contents {stream} 0 R >>".encode(),
+      f"<< /Length {len(payload)} >>\nstream\n".encode() + payload + b"\nendstream",
+    ]
+  objects.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+  body = bytearray(b"%PDF-1.4\n")
+  offsets = [0]
+  for number, item in enumerate(objects, start=1):
+    offsets.append(len(body))
+    body.extend(f"{number} 0 obj\n".encode() + item + b"\nendobj\n")
+  start = len(body)
+  body.extend(f"xref\n0 {len(offsets)}\n0000000000 65535 f \n".encode())
+  body.extend(b"".join(f"{offset:010} 00000 n \n".encode() for offset in offsets[1:]))
+  body.extend(
+    f"trailer << /Size {len(offsets)} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n".encode()
+  )
+  return bytes(body)
 
 
 class FixedAnswerer:
@@ -144,6 +175,18 @@ def test_document_upload_over_http_returns_a_verbatim_numbered_paragraph(
   assert document_answer(silent(64), document, "pergunta sem frase")[:2] == (NOT_FOUND, [])
 
 
+def test_pdf_upload_uses_percent_encoded_question_and_cites_its_page(api: httpx.Client) -> None:
+  headers = {"Content-Type": "application/pdf", "X-Agathe-Question": quote("medida protetiva")}
+  response = api.post(
+    "/api/document", content=_pdf(("primeira página", "medida protetiva")), headers=headers
+  )
+  answer, closing = [json.loads(line) for line in response.iter_lines()]
+  assert "medida protetiva" in answer["text"]
+  assert closing["sources"][0]["page"] == "2"
+  broken = api.post("/api/document", content=b"not a pdf", headers=headers)
+  assert broken.status_code == HTTPStatus.BAD_REQUEST and "PDF" in broken.json()["error"]
+
+
 def test_document_retrieval_handles_one_million_tokens_at_each_position_and_rejects_more() -> None:
   needles = ("agulha início", "agulha meio", "agulha fim")
   empty = f"{needles[0]}\n\n\n\n{needles[1]}\n\n\n\n{needles[2]}"
@@ -224,7 +267,8 @@ def test_an_extractor_quotes_the_best_passage_without_generating() -> None:
       assert client.post("/api/continue", json=body).is_client_error
   answer, event = [json.loads(line) for line in _lines(app, question)]
   assert answer == {"text": f"{EMENTA_HIT.text}\n\nFonte: {EMENTA_HIT.name}."}
-  assert event["metrics"]["used"] == len(framed(TOKENIZER, chat_prefix(question))) - 1
+  assert event["metrics"]["used"] == 0
+  assert event["metrics"]["generated"] is False
   assert event["metrics"]["extractive"] is True and event["metrics"]["score"] > 0
   assert [source["origin_ref"] for source in event["sources"]] == [EMENTA_HIT.origin_ref]
   off_topic = [{"role": "user", "text": "bolo de cenoura"}]

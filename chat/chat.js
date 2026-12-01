@@ -47,10 +47,10 @@ function showSources(article, sources) {
   const title = document.createElement("p");
   title.textContent = "Fontes consultadas";
   const list = document.createElement("ul");
-  list.append(...sources.map(({ name, number, origin_ref: ref, label, url }) => {
+  list.append(...sources.map(({ name, number, origin_ref: ref, label, url, page }) => {
     const item = document.createElement("li");
     if (ref.startsWith("document:")) {
-      item.textContent = name + ", parágrafo " + number;
+      item.textContent = name + (page ? ", página " + page : "") + ", parágrafo " + number;
     } else if (/^https?:\/\//i.test(url || ref)) {
       const link = document.createElement("a");
       link.href = url || ref.split(", art. ")[0];
@@ -121,11 +121,11 @@ function select(id) {
   input.focus();
 }
 
-async function generate(request, append, endpoint = "/api/continue") {
+async function generate(request, append, endpoint = "/api/continue", headers = undefined) {
   const response = await fetch(endpoint, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(request),
+    headers: headers ?? { "Content-Type": "application/json" },
+    body: request instanceof Blob ? request : JSON.stringify(request),
   });
   if (!response.ok) throw new Error("Falha na geração.");
   let pending = "";
@@ -171,17 +171,23 @@ composer.onsubmit = async (event) => {
   const body = showMessage("assistant", "Continuando…");
   let answer = "";
   try {
-    const document = file ? await file.text() : "";
+    const pdf = file?.type === "application/pdf";
+    const document = file && !pdf ? await file.text() : "";
     const full = chat.messages.map((message) => message.text).join("\n");
     const prefix = Array.from(full).slice(-model.context * 8).join("");
     const turns = chat.messages.map(({ role, text }) => ({ role, text }));
-    const request = file ? { document, question: text } : (model.chat ? { messages: turns } : { prefix });
+    const request = pdf ? file
+      : file ? { document, question: text } : (model.chat ? { messages: turns } : { prefix });
     const endpoint = file ? "/api/document" : "/api/continue";
+    // Header values must be ASCII, so the question travels percent-encoded.
+    const headers = pdf
+      ? { "Content-Type": "application/pdf", "X-Agathe-Question": encodeURIComponent(text) }
+      : undefined;
     const { metrics, sources } = await generate(request, (piece) => {
       answer += piece;
       body.textContent = answer.trimStart();
       transcript.scrollTop = transcript.scrollHeight;
-    }, endpoint);
+    }, endpoint, headers);
     chat.metrics = metrics;
     chat.messages.push({ role: "assistant", text: answer, sources });
   } catch {
