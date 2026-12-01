@@ -1,118 +1,52 @@
-"""Local passage retrieval in the unified store, with source-specific access and credits."""
+"""Local passage retrieval on LanceDB, with source-specific access, credits and labels.
+
+One embedded LanceDB table (`<data_dir>/store/lancedb`, table `passages`) holds every passage:
+its source class (`kind`), citable `origin`, `credit`, verbatim `text`, `labels` and the local
+E5 vector. Lookups are hybrid: LanceDB's BM25 full-text index (Portuguese stemming, accents
+folded) fused with the vector search by reciprocal rank fusion, after a SQL prefilter that
+admits only the requested kinds, so private collections never leak into default lookups.
+"""
 
 import argparse
 import hashlib
-import heapq
 import json
-import sqlite3
 from collections.abc import Iterable, Iterator, Sequence
-from contextlib import closing, contextmanager
-from dataclasses import dataclass
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from itertools import batched
 from pathlib import Path
 
+import lancedb
 import numpy as np
+import pyarrow as pa
+from lancedb.index import FTS
+from lancedb.rerankers import RRFReranker
+from lancedb.table import Table
 
 from agavus.config.settings import load_settings
 from agavus.corpus.anonymize import contains_personal_data
-from agavus.retrieve.encoder import MODEL_VERSION, Encoder, OnnxEncoder, load_encoder
+from agavus.retrieve.encoder import MODEL_VERSION, IndexEncoder, load_encoder
 
 PUBLIC = ("statute", "publication")
 # "case": the owner's redacted private case (agavus.model.case); "oab": bar-exam questions and
-# official answers (agavus.model.oab). Both are only read when asked for.
-KINDS = (*PUBLIC, "reference", "validation", "example", "asr-review", "case", "oab")
+# official answers (agavus.model.oab); "court": anonymized DJEN decisions. All three are only
+# read when asked for.
+KINDS = (*PUBLIC, "reference", "validation", "example", "asr-review", "case", "oab", "court")
+FOLDER = Path("store/lancedb")
+TABLE = "passages"  # e5 (the original table); other encoders get their own, see table_name
+DIMENSION = 384  # multilingual-e5-small
+FRAGMENT = " · fragmento "
 
 
 @dataclass(frozen=True)
 class Passage:
-  """One citable occurrence of a passage, including its source class."""
+  """One citable occurrence of a passage, including its source class and optional labels."""
 
   kind: str
   origin: str
   text: str
   credit: str
-
-
-def prepare(db: sqlite3.Connection) -> None:
-  """Create the rebuildable research index inside the caller's unified store."""
-  db.executescript("""
-    CREATE TABLE IF NOT EXISTS rag_vectors (
-      model TEXT NOT NULL, digest TEXT NOT NULL, text TEXT NOT NULL, vector BLOB NOT NULL,
-      PRIMARY KEY(model,digest));
-    CREATE TABLE IF NOT EXISTS rag_sources (
-      kind TEXT NOT NULL, origin TEXT NOT NULL, credit TEXT NOT NULL,
-      model TEXT NOT NULL,digest TEXT NOT NULL, PRIMARY KEY(kind,origin,model),
-      FOREIGN KEY(model,digest) REFERENCES rag_vectors(model,digest));
-    CREATE INDEX IF NOT EXISTS rag_by_vector ON rag_sources(model,digest,kind);
-    CREATE TABLE IF NOT EXISTS rag_labels (
-      kind TEXT NOT NULL, document TEXT NOT NULL, label TEXT NOT NULL,
-      PRIMARY KEY(kind,document,label));
-  """)
-
-
-def document(origin: str) -> str:
-  """The document a passage belongs to: its origin without the '#page' or '#part' suffix."""
-  return origin.split("#", 1)[0]
-
-
-def tag(db: sqlite3.Connection, kind: str, documents: Iterable[str], labels: Iterable[str]) -> None:
-  """Label whole documents (e.g. 'assunto:guarda', 'perspectiva:neutra'); labels are lower case."""
-  rows = [
-    (kind, doc, label.strip().lower()) for doc in documents for label in labels if label.strip()
-  ]
-  db.executemany("INSERT OR IGNORE INTO rag_labels VALUES(?,?,?)", rows)
-  db.commit()
-
-
-def put(db: sqlite3.Connection, encoder: Encoder, passages: Sequence[Passage]) -> None:
-  """Index a batch atomically. Identical text shares a vector across citations and reruns."""
-  texts: dict[str, str] = {}
-  groups = []
-  for p in passages:
-    if p.kind not in KINDS or not all(x.strip() for x in (p.origin, p.credit, p.text)):
-      raise ValueError("invalid passage or missing source attribution")
-    if contains_personal_data(p.text):
-      raise ValueError("passage failed the residual privacy scan")
-    pieces = encoder.passage_parts(p.text) if isinstance(encoder, OnnxEncoder) else [p.text]
-    sources = []
-    for i, text in enumerate(pieces, 1):
-      digest = hashlib.sha256(text.encode()).hexdigest()
-      texts[digest] = text
-      origin = p.origin if len(pieces) == 1 else f"{p.origin} · fragmento {i}/{len(pieces)}"
-      sources.append((origin, p.credit, digest))
-    groups.append((p.kind, p.origin, sources))
-  missing = [
-    key
-    for key in texts
-    if db.execute(
-      "SELECT 1 FROM rag_vectors WHERE model=? AND digest=?", (MODEL_VERSION, key)
-    ).fetchone()
-    is None
-  ]
-  vectors = []
-  if missing:
-    batch = encoder.encode_passages([texts[key] for key in missing]).astype("<f4")
-    for key, v in zip(missing, batch, strict=True):
-      if v.ndim != 1 or not np.isclose(np.linalg.norm(v), 1):
-        raise ValueError("invalid passage vector")
-      vectors.append((MODEL_VERSION, key, texts[key], v.tobytes()))
-  with db:
-    db.executemany("INSERT OR IGNORE INTO rag_vectors VALUES(?,?,?,?)", vectors)
-    for kind, root, refs in groups:
-      prefix = f"{root} · fragmento "
-      # Both lookups use the source-coordinate index, including across a change in fragment count.
-      existing = db.execute(
-        """SELECT origin,credit,digest FROM rag_sources WHERE kind=? AND model=? AND origin=?
-           UNION ALL SELECT origin,credit,digest FROM rag_sources
-            WHERE kind=? AND model=? AND origin>=? AND origin<?""",
-        (kind, MODEL_VERSION, root, kind, MODEL_VERSION, prefix, prefix + "\uffff"),
-      ).fetchall()
-      if existing and set(map(tuple, existing)) != set(refs):
-        raise ValueError(f"conflicting source revision for {root}")
-      db.executemany(
-        "INSERT OR IGNORE INTO rag_sources VALUES(?,?,?,?,?)",
-        [(kind, ref, credit, MODEL_VERSION, digest) for ref, credit, digest in refs],
-      )
+  labels: tuple[str, ...] = field(default=(), compare=False)
 
 
 @dataclass(frozen=True)
@@ -127,63 +61,224 @@ class Scope:
 ANY_PUBLIC = Scope()
 
 
-def nearest(
-  db: sqlite3.Connection,
-  encoder: Encoder,
-  question: str,
-  scope: Scope = ANY_PUBLIC,
-) -> list[Passage]:
-  """Rank only the scope's source classes, optionally only documents carrying its label.
-  Return the original text and its credit."""
-  kinds, limit, label = scope.kinds, scope.limit, scope.label
-  if not question.strip() or limit < 1 or not kinds:
-    return []
-  if not set(kinds) <= set(KINDS):
+def schema(dimension: int) -> pa.Schema:
+  """Columns of a passages table for vectors of `dimension`."""
+  return pa.schema(
+    [
+      ("kind", pa.string()),
+      ("root", pa.string()),
+      ("origin", pa.string()),
+      ("document", pa.string()),
+      ("credit", pa.string()),
+      ("text", pa.string()),
+      ("digest", pa.string()),
+      ("model", pa.string()),
+      ("labels", pa.list_(pa.string())),
+      ("vector", pa.list_(pa.float32(), dimension)),
+    ]
+  )
+
+
+def table_name(version: str) -> str:
+  """One table per encoder, so switching models never mixes vectors."""
+  if version == MODEL_VERSION:
+    return TABLE
+  return f"{TABLE}-" + "".join(
+    char if char.isalnum() else "-" for char in version.split("@", maxsplit=1)[0]
+  )
+
+
+def document(origin: str) -> str:
+  """The document a passage belongs to: its origin without '#page' or fragment suffixes."""
+  return origin.split("#", 1)[0].split(FRAGMENT, 1)[0]
+
+
+def quoted(value: str) -> str:
+  """A SQL string literal."""
+  return "'" + value.replace("'", "''") + "'"
+
+
+def open_table(folder: Path, version: str = MODEL_VERSION, dimension: int = DIMENSION) -> Table:
+  """The passages table of one encoder, created empty on first use."""
+  db = lancedb.connect(str(folder))
+  name = table_name(version)
+  if db.table_exists([name]):
+    return db.open_table(name)
+  return db.create_table(name, schema=schema(dimension))
+
+
+def _rows(p: Passage, encoder: IndexEncoder) -> list[dict[str, object]]:
+  """One row per fragment, without vectors yet."""
+  if p.kind not in KINDS or not all(x.strip() for x in (p.origin, p.credit, p.text)):
+    raise ValueError("invalid passage or missing source attribution")
+  if contains_personal_data(p.text):
+    raise ValueError("passage failed the residual privacy scan")
+  pieces = encoder.passage_parts(p.text)
+  labels = sorted({label.strip().lower() for label in p.labels if label.strip()})
+  return [
+    {
+      "kind": p.kind,
+      "root": p.origin,
+      "origin": p.origin if len(pieces) == 1 else f"{p.origin}{FRAGMENT}{i}/{len(pieces)}",
+      "document": document(p.origin),
+      "credit": p.credit,
+      "text": text,
+      "digest": hashlib.sha256(text.encode()).hexdigest(),
+      "model": encoder.version,
+      "labels": labels,
+    }
+    for i, text in enumerate(pieces, 1)
+  ]
+
+
+def _existing(
+  table: Table, kind: str, roots: Sequence[str]
+) -> dict[str, set[tuple[str, str, str]]]:
+  """Stored (origin, credit, digest) per root for these roots of one kind."""
+  found: dict[str, set[tuple[str, str, str]]] = {}
+  if not roots or table.count_rows() == 0:
+    return found
+  where = f"kind = {quoted(kind)} AND root IN ({', '.join(quoted(r) for r in roots)})"
+  for row in table.search().where(where).select(["root", "origin", "credit", "digest"]).to_list():
+    found.setdefault(str(row["root"]), set()).add(
+      (str(row["origin"]), str(row["credit"]), str(row["digest"]))
+    )
+  return found
+
+
+def put(table: Table, encoder: IndexEncoder, passages: Sequence[Passage]) -> int:
+  """Index a batch; reruns add nothing and a changed source text raises. Returns rows added."""
+  rows = [row for p in passages for row in _rows(p, encoder)]
+  fresh: list[dict[str, object]] = []
+  for kind in {str(row["kind"]) for row in rows}:
+    mine = [row for row in rows if row["kind"] == kind]
+    stored = _existing(table, kind, sorted({str(row["root"]) for row in mine}))
+    for root in {str(row["root"]) for row in mine}:
+      wanted = {
+        (str(r["origin"]), str(r["credit"]), str(r["digest"])) for r in mine if r["root"] == root
+      }
+      if root in stored and stored[root] != wanted:
+        raise ValueError(f"conflicting source revision for {root}")
+      if root not in stored:
+        fresh += [row for row in mine if row["root"] == root]
+  if not fresh:
+    return 0
+  vectors = encoder.encode_passages([str(row["text"]) for row in fresh]).astype("<f4")
+  for row, vector in zip(fresh, vectors, strict=True):
+    if vector.ndim != 1 or not np.isclose(np.linalg.norm(vector), 1):
+      raise ValueError("invalid passage vector")
+    row["vector"] = vector.tolist()
+  table.add(fresh)
+  return len(fresh)
+
+
+def build_text_index(table: Table) -> None:
+  """(Re)build the BM25 full-text index: Portuguese stemming, accents and case folded."""
+  if table.count_rows():
+    config = FTS(language="Portuguese", stem=True, remove_stop_words=True, ascii_folding=True)
+    table.create_index("text", config=config, replace=True)
+
+
+def _where(scope: Scope) -> str:
+  if not set(scope.kinds) <= set(KINDS):
     raise ValueError("unknown source class")
-  query = encoder.encode_queries([question])[0].astype("<f4")
-  slots = ",".join("?" for _ in kinds)
-  labelled = """ AND EXISTS (SELECT 1 FROM rag_labels l WHERE l.kind=s.kind AND l.label=?
-        AND (s.origin=l.document OR s.origin LIKE l.document || '#%'))""" * bool(label)
-  rows = db.execute(
-    f"""SELECT s.kind,s.origin,v.text,s.credit,v.vector FROM rag_sources s
-        JOIN rag_vectors v USING(model,digest) WHERE s.model=? AND s.kind IN ({slots}){labelled}
-        ORDER BY s.kind,s.origin""",
-    (MODEL_VERSION, *kinds, *([label.lower()] if label else [])),
-  )
-  ranked = (
-    (float(query @ np.frombuffer(vector, dtype="<f4")), Passage(kind, origin, text, credit))
-    for kind, origin, text, credit, vector in rows
-  )
-  return [p for _, p in heapq.nlargest(limit, ranked, key=lambda scored: scored[0])]
+  clause = f"kind IN ({', '.join(quoted(kind) for kind in scope.kinds)})"
+  if scope.label:
+    clause += f" AND array_has(labels, {quoted(scope.label.lower())})"
+  return clause
+
+
+def nearest(
+  table: Table, encoder: IndexEncoder, question: str, scope: Scope = ANY_PUBLIC
+) -> list[Passage]:
+  """Hybrid lookup (BM25 + vector, RRF) inside the scope's kinds and label; original texts and
+  credits come back. Before the text index exists it falls back to vector search (E5 vectors
+  are normalized, so the default L2 distance ranks exactly like cosine)."""
+  if not question.strip() or scope.limit < 1 or not scope.kinds or table.count_rows() == 0:
+    return []
+  vector = encoder.encode_queries([question])[0].astype("<f4").tolist()
+  where = _where(scope)
+  if table.list_indices():
+    query = (
+      table.search(query_type="hybrid", vector_column_name="vector", fts_columns="text")
+      .vector(vector)
+      .text(question)
+      .where(where, prefilter=True)
+      .rerank(RRFReranker())
+      .limit(scope.limit)
+    )
+  else:
+    query = table.search(vector).where(where, prefilter=True).limit(scope.limit)
+  return [
+    Passage(str(row["kind"]), str(row["origin"]), str(row["text"]), str(row["credit"]))
+    for row in query.to_list()
+  ]
+
+
+def tag(table: Table, kind: str, documents: Iterable[str], labels: Iterable[str]) -> int:
+  """Add labels to whole documents (e.g. 'assunto:guarda'); returns how many rows changed."""
+  names = sorted({label.strip().lower() for label in labels if label.strip()})
+  changed = 0
+  for doc in documents:
+    where = f"kind = {quoted(kind)} AND document = {quoted(doc)}"
+    for row in table.search().where(where).select(["origin", "labels"]).to_list():
+      merged = sorted(set(row["labels"] or []) | set(names))
+      if merged != sorted(row["labels"] or []):
+        table.update(
+          where=f"{where} AND origin = {quoted(str(row['origin']))}", values={"labels": merged}
+        )
+        changed += 1
+  return changed
+
+
+def index_encoder(data: Path, name: str | None = None) -> IndexEncoder | None:
+  """The configured research encoder (`AGAVUS_RESEARCH_ENCODER`); None if e5 is not installed."""
+  if (name or load_settings().research_encoder) == "qwen3":
+    from agavus.retrieve.qwen3 import Qwen3Encoder  # noqa: PLC0415 - torch only when chosen
+
+    return Qwen3Encoder(data / "models" / "qwen3")
+  return load_encoder(data)
+
+
+def encoder_table(data: Path, encoder: IndexEncoder) -> Table:
+  """The passages table that belongs to this encoder."""
+  return open_table(data / FOLDER, encoder.version, encoder.dimension)
 
 
 @contextmanager
-def writable(data: Path) -> Iterator[sqlite3.Connection]:
-  """The unified store opened for writing, with the research tables in place."""
-  path = (data / "store/agathe.db").resolve()
-  with closing(sqlite3.connect(f"{path.as_uri()}?mode=rw", uri=True, timeout=60)) as db:
-    prepare(db)
-    yield db
+def writable(data: Path, encoder: IndexEncoder) -> Iterator[Table]:
+  """The encoder's passages table for writing; the text index is rebuilt when the caller is done."""
+  table = encoder_table(data, encoder)
+  yield table
+  build_text_index(table)
 
 
 def tag_documents(data: Path, kind: str, labels: dict[str, list[str]]) -> int:
-  """Label many documents of one kind in the unified store; returns how many were labelled."""
-  with writable(data) as db:
-    for doc, names in labels.items():
-      tag(db, kind, [doc], names)
+  """Label many documents of one kind in every encoder's table; returns how many."""
+  tables = [
+    lancedb.connect(str(data / FOLDER)).open_table(name)
+    for name in lancedb.connect(str(data / FOLDER)).list_tables().tables
+  ]
+  for table in tables:
+    _tag_all(table, kind, labels)
   return len(labels)
 
 
+def _tag_all(table: Table, kind: str, labels: dict[str, list[str]]) -> None:
+  for doc, names in labels.items():
+    tag(table, kind, [doc], names)
+
+
 def index_all(data: Path, items: Iterable[Passage], kind: str) -> int:
-  """Embed passages into the unified store in atomic batches, reporting progress; returns the
-  count. Raises when the local encoder is missing."""
-  encoder = load_encoder(data)
+  """Embed passages in batches with progress; returns how many passages were seen. Raises when
+  the local encoder is missing."""
+  encoder = index_encoder(data)
   if encoder is None:
     raise ValueError("Local multilingual encoder unavailable")
   count = 0
-  with writable(data) as db:
+  with writable(data, encoder) as table:
     for batch in batched(items, 32):
-      put(db, encoder, list(batch))
+      put(table, encoder, list(batch))
       count += len(batch)
       print(f"\rindexed {count} {kind} passages", end="", flush=True)
   print(f'\nSearch: uv run python -m agavus.retrieve.research --kind {kind} "…"')
@@ -200,21 +295,17 @@ def main() -> None:
   parser.add_argument("--label", help="only documents with this label, e.g. assunto:guarda")
   args = parser.parse_args()
   data = load_settings().data_dir
-  encoder = load_encoder(data)
+  encoder = index_encoder(data)
   if encoder is None:
     parser.exit(1, "Local multilingual encoder unavailable.\n")
-  path = (data / "store/agathe.db").resolve()
-  access = "rw" if args.import_jsonl else "ro"
-  with closing(sqlite3.connect(f"{path.as_uri()}?mode={access}", uri=True, timeout=30)) as db:
-    if args.import_jsonl:
-      prepare(db)
-      with Path(args.import_jsonl).open(encoding="utf-8") as stream:
-        for batch in batched(stream, 32):
-          put(db, encoder, [Passage(**json.loads(line)) for line in batch])
-      return
-    kinds = tuple(args.kind or PUBLIC)
-    for p in nearest(db, encoder, args.question, Scope(kinds=kinds, label=args.label)):
-      print(f"[{p.kind}] {p.origin}\n{p.text}\n{p.credit}\n")
+  if args.import_jsonl:
+    with Path(args.import_jsonl).open(encoding="utf-8") as stream:
+      index_all(data, (Passage(**json.loads(line)) for line in stream), "imported")
+    return
+  table = encoder_table(data, encoder)
+  scope = Scope(kinds=tuple(args.kind or PUBLIC), label=args.label)
+  for p in nearest(table, encoder, args.question, scope):
+    print(f"[{p.kind}] {p.origin}\n{p.text}\n{p.credit}\n")
 
 
 if __name__ == "__main__":

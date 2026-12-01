@@ -19,7 +19,7 @@ import httpx
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
-from agavus.corpus.anonymize import anonymize, contains_personal_data
+from agavus.corpus.anonymize import anonymize, contains_personal_data, strip_personal_data
 from agavus.retrieve import research
 
 ROWS = "https://datasets-server.huggingface.co/rows"
@@ -192,12 +192,11 @@ def extract(folder: Path, target: Path) -> tuple[int, int]:
 
 def clean_page(text: str) -> str:
   """The page unchanged when it is clean; otherwise with contact details (emails, phones, tax
-  ids) blanked; '' when personal data still remains. Clean pages stay byte-identical, so pages
-  already in the index never conflict with a rerun."""
+  ids) blanked, first by the corpus anonymizer and then match by match. Clean pages stay
+  byte-identical, so pages already in the index never conflict with a rerun."""
   if not text.strip() or not contains_personal_data(text):
     return text.strip() and text
-  cleaned = anonymize(text)
-  return "" if contains_personal_data(cleaned) else cleaned
+  return strip_personal_data(anonymize(text))
 
 
 def passages(pages: Path, exams: Path) -> Iterator[research.Passage]:

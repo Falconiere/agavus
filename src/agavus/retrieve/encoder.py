@@ -57,10 +57,9 @@ def onnx_model(model: Path, tokenizer: Path) -> tuple[Tokenizer, InferenceSessio
   return loaded, InferenceSession(str(model), providers=["CPUExecutionProvider"])
 
 
-def split_passage(tokenizer: Tokenizer, text: str) -> list[str]:
-  """Keep every source character while fitting each E5 passage and its prefix."""
+def split_passage(tokenizer: Tokenizer, text: str, prefix: str = "passage: ") -> list[str]:
+  """Keep every source character while fitting each passage (with its prefix) in the limit."""
   parts: list[str] = []
-  prefix = "passage: "
   while text:
     encoded = tokenizer.encode(prefix + text)
     if not encoded.overflowing:
@@ -73,8 +72,22 @@ def split_passage(tokenizer: Tokenizer, text: str) -> list[str]:
   return [*parts, text]
 
 
+class IndexEncoder(Encoder, Protocol):
+  """An encoder the research index can store: its identity, vector size and fragmenting."""
+
+  version: str
+  dimension: int
+
+  def passage_parts(self, text: str) -> list[str]:
+    """Fragments that each fit the encoder's limit, keeping every character."""
+    ...
+
+
 class OnnxEncoder:
   """E5 encoder: prefix, mean pooling over tokens, L2 normalization."""
+
+  version = MODEL_VERSION
+  dimension = 384
 
   def __init__(self, folder: Path) -> None:
     self._tokenizer, self._session = onnx_model(folder / MODEL_FILE, folder / TOKENIZER_FILE)
@@ -106,7 +119,7 @@ class OnnxEncoder:
     return np.asarray(pooled / np.linalg.norm(pooled, axis=1, keepdims=True), dtype=np.float64)
 
 
-def load_encoder(data_dir: Path) -> Encoder | None:
+def load_encoder(data_dir: Path) -> IndexEncoder | None:
   """The local encoder; None when the weights are not installed."""
   folder = encoder_dir(data_dir)
   if not (folder / MODEL_FILE).exists() or not (folder / TOKENIZER_FILE).exists():

@@ -2,10 +2,9 @@
 
 import argparse
 import json
-import sqlite3
 import sys
 from collections.abc import Sequence
-from contextlib import closing, suppress
+from contextlib import suppress
 from pathlib import Path
 from socketserver import ThreadingMixIn
 from wsgiref.simple_server import WSGIServer, make_server
@@ -24,8 +23,8 @@ from agavus.model.law_search import SEARCH_FILE
 from agavus.model.lora import load_base
 from agavus.model.report import THREADS
 from agavus.model.tokenizer import TOKENIZER_FILE
-from agavus.retrieve.encoder import Encoder, load_encoder
-from agavus.retrieve.research import Passage, nearest
+from agavus.retrieve.encoder import IndexEncoder, load_encoder
+from agavus.retrieve.research import FOLDER, Passage, encoder_table, nearest
 from agavus.server.api import application
 
 
@@ -38,7 +37,7 @@ class LocalServer(ThreadingMixIn, WSGIServer):
 class ProductAnswerer:
   """Use the product router, decision rule and cited composer for local chat."""
 
-  def __init__(self, router: QueryRouter, storage: CorpusStorage, encoder: Encoder) -> None:
+  def __init__(self, router: QueryRouter, storage: CorpusStorage, encoder: IndexEncoder) -> None:
     self._router, self._storage, self._encoder = router, storage, encoder
 
   def answer(self, question: str) -> Answer:
@@ -48,11 +47,9 @@ class ProductAnswerer:
 
   def research(self, question: str) -> list[Passage]:
     """Search the local statute and scholarship collections with the shared CPU encoder."""
-    path = self._storage.root / "store/agathe.db"
-    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
-      if db.execute("SELECT 1 FROM sqlite_master WHERE name='rag_sources'").fetchone() is None:
-        return []
-      return nearest(db, self._encoder, question)
+    if not (self._storage.root / FOLDER).is_dir():
+      return []
+    return nearest(encoder_table(self._storage.root, self._encoder), self._encoder, question)
 
 
 def product_answerer(data_dir: Path) -> ProductAnswerer | None:

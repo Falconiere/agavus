@@ -15,6 +15,8 @@ DATAJUD_KEY_ENV_VAR = "DATAJUD_API_KEY"
 MARITACA_KEY_ENV_VAR = "MARITACA_API_KEY"
 FLUENCY_DIR_ENV_VAR = "AGAVUS_FLUENCY_DIR"
 CASE_DIR_ENV_VAR = "AGAVUS_CASE_DIR"
+RESEARCH_ENCODER_ENV_VAR = "AGAVUS_RESEARCH_ENCODER"
+RESEARCH_ENCODERS = ("e5", "qwen3")
 DEFAULT_DATA_DIR = "data"
 DEFAULT_DATA_START = "2020-01-01"
 # CNJ's published public key for the DataJud public API — not a secret.
@@ -40,6 +42,9 @@ class Settings:
   # The owner's private case repository (docs/llm-lab.md §3, owner decision 2026-12-01). Read
   # only, redacted before any use; unset unless `.env` names it.
   case_dir: Path | None = None
+  # Which local model embeds and searches the research index: "e5" (multilingual-e5-small, CPU)
+  # or "qwen3" (Qwen3-Embedding-0.6B; needs torch, uses MPS/CUDA when present).
+  research_encoder: str = "e5"
 
 
 def load_settings() -> Settings:
@@ -51,6 +56,9 @@ def load_settings() -> Settings:
   key = os.environ.get(DATAJUD_KEY_ENV_VAR, DEFAULT_DATAJUD_KEY).strip()
   fluency = os.environ.get(FLUENCY_DIR_ENV_VAR, "").strip()
   case = os.environ.get(CASE_DIR_ENV_VAR, "").strip()
+  research = os.environ.get(RESEARCH_ENCODER_ENV_VAR, "e5").strip() or "e5"
+  if research not in RESEARCH_ENCODERS:
+    raise ValueError(f"{RESEARCH_ENCODER_ENV_VAR} must be one of {RESEARCH_ENCODERS}")
   return Settings(
     name=name or DEFAULT_NAME,
     data_dir=Path(data_dir or DEFAULT_DATA_DIR),
@@ -61,4 +69,5 @@ def load_settings() -> Settings:
     maritaca_api_key=os.environ.get(MARITACA_KEY_ENV_VAR, "").strip(),
     fluency_dir=Path(fluency) if fluency else None,
     case_dir=Path(case) if case else None,
+    research_encoder=research,
   )

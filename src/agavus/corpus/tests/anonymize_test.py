@@ -1,6 +1,6 @@
 """Tests for anonymization (tests folder, fully synthetic personal data)."""
 
-from agavus.corpus.anonymize import anonymize, contains_personal_data
+from agavus.corpus.anonymize import anonymize, contains_personal_data, strip_personal_data
 
 
 def test_cpf_removed() -> None:
@@ -42,3 +42,10 @@ def test_clean_text_untouched() -> None:
 def test_urls_protected() -> None:
   text = "Ver http://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/Lei/L13641.htm#art2"
   assert anonymize(text) == text
+
+
+def test_strip_personal_data_blanks_only_the_matches() -> None:
+  text = "Contato: autora@example.com, (61) 99999-1234, CPF 123.456.789-00. Lei 11.340/2006."
+  cleaned = strip_personal_data(text)
+  assert not contains_personal_data(cleaned)
+  assert cleaned.endswith("Lei 11.340/2006.") and cleaned.startswith("Contato: ")

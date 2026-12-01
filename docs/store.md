@@ -77,6 +77,17 @@ multiple distinct students may share one report run.
 
 ## Search the local research index
 
+The research index is an embedded **LanceDB** store at `<data_dir>/store/lancedb`, one table per
+encoder (`passages` for e5, `passages-qwen3-embedding-0-6b` for Qwen3), selected by
+`AGAVUS_RESEARCH_ENCODER` (`e5` or `qwen3`). Lookups are hybrid: LanceDB's BM25 full-text index
+(Portuguese stemming, accents folded) fused with the vector search by reciprocal rank fusion,
+after a SQL prefilter on the allowed kinds and label. Every row keeps its kind, citable origin,
+credit, verbatim text, labels and vector; a changed source text raises a conflict.
+`python -m agavus.retrieve.reindex current|statutes|export-court|box-embed|import-court`
+rebuilds the index from its sources (court decisions are embedded on a rented GPU through
+`box-embed` and merged back with `import-court`). Embedding is always a local model: nothing is
+sent to an embedding API.
+
 Run `uv run python -m agavus.retrieve.research "Como funciona a guarda compartilhada?"`
 to see the original statutory and publication passages with their citations. The command uses
 the pinned multilingual E5 encoder. Each distinct passage text has one vector per encoder

@@ -1,14 +1,24 @@
 """Regression coverage for attributed research passages (synthetic only)."""
 
-import sqlite3
 from collections.abc import Sequence
+from pathlib import Path
 
 import numpy as np
 import pytest
 from tokenizers import Tokenizer, models, pre_tokenizers
 
-from agavus.retrieve.encoder import FloatArray, OnnxEncoder, split_passage
-from agavus.retrieve.research import Passage, Scope, document, nearest, prepare, put, tag
+from agavus.retrieve.encoder import MODEL_VERSION, FloatArray, OnnxEncoder, split_passage
+from agavus.retrieve.research import (
+  DIMENSION,
+  Passage,
+  Scope,
+  build_text_index,
+  document,
+  nearest,
+  open_table,
+  put,
+  tag,
+)
 
 MAX_TOKENS = 8
 
@@ -16,11 +26,24 @@ MAX_TOKENS = 8
 class AxisEncoder:
   """Small deterministic semantic encoder for an in-memory store."""
 
+  version = MODEL_VERSION
+  dimension = DIMENSION
+
+  def passage_parts(self, text: str) -> list[str]:
+    return [text]
+
   def encode_queries(self, texts: Sequence[str]) -> FloatArray:
-    return np.array([[1.0, 0.0] for _ in texts])
+    return np.array([axis(0) for _ in texts])
 
   def encode_passages(self, texts: Sequence[str]) -> FloatArray:
-    return np.array([[1.0, 0.0] if "medida" in text else [0.0, 1.0] for text in texts])
+    return np.array([axis(0) if "medida" in text else axis(1) for text in texts])
+
+
+def axis(index: int) -> FloatArray:
+  """A unit vector of the stored dimension."""
+  vector = np.zeros(DIMENSION)
+  vector[index] = 1.0
+  return vector
 
 
 class FragmentEncoder(AxisEncoder, OnnxEncoder):
@@ -32,10 +55,9 @@ class FragmentEncoder(AxisEncoder, OnnxEncoder):
     self._tokenizer.enable_truncation(max_length=MAX_TOKENS)
 
 
-def test_attributed_sources_deduplicate_reruns_and_default_to_citable_kinds() -> None:
-  db = sqlite3.connect(":memory:")
+def test_attributed_sources_deduplicate_reruns_and_default_to_citable_kinds(tmp_path: Path) -> None:
+  db = open_table(tmp_path)
   encoder = AxisEncoder()
-  prepare(db)
   passages = (
     Passage("statute", "Lei 11.340/2006, art. 22", "medida protetiva", "Planalto"),
     Passage("publication", "TJDFT-public", "medida protetiva", "TJDFT"),
@@ -44,7 +66,9 @@ def test_attributed_sources_deduplicate_reruns_and_default_to_citable_kinds() ->
     Passage("example", "seed", "medida protetiva", "synthetic"),
   )
   put(db, encoder, passages)
-  put(db, encoder, passages)
+  assert put(db, encoder, passages) == 0  # a rerun adds nothing
+  assert db.count_rows() == len(passages)
+  build_text_index(db)
   found = nearest(db, encoder, "qual medida?", Scope(limit=3))
   assert {(item.origin, item.credit) for item in found} == {
     ("Lei 11.340/2006, art. 22", "Planalto"),
@@ -65,10 +89,9 @@ def test_split_passage_preserves_characters_with_the_encoder_prefix() -> None:
   assert split_passage(tokenizer, " curto") == [" curto"]
 
 
-def test_existing_source_cannot_change_its_fragment_count() -> None:
-  db = sqlite3.connect(":memory:")
+def test_existing_source_cannot_change_its_fragment_count(tmp_path: Path) -> None:
+  db = open_table(tmp_path)
   encoder = FragmentEncoder()
-  prepare(db)
   original = Passage("statute", "Lei 1, art. 1", "curto", "Planalto")
   put(db, encoder, (original,))
   with pytest.raises(ValueError):
@@ -76,10 +99,9 @@ def test_existing_source_cannot_change_its_fragment_count() -> None:
   assert nearest(db, encoder, "consulta", Scope(kinds=("statute",))) == [original]
 
 
-def test_labels_select_whole_documents_and_never_widen_the_kinds() -> None:
-  db = sqlite3.connect(":memory:")
+def test_labels_select_whole_documents_and_never_widen_the_kinds(tmp_path: Path) -> None:
+  db = open_table(tmp_path)
   encoder = AxisEncoder()
-  prepare(db)
   pages = (
     Passage("reference", "extra:a.pdf#p1", "medida protetiva página um", "A"),
     Passage("reference", "extra:a.pdf#p2", "medida protetiva página dois", "A"),
@@ -88,11 +110,12 @@ def test_labels_select_whole_documents_and_never_widen_the_kinds() -> None:
   )
   put(db, encoder, pages)
   tag(db, "reference", [document("extra:a.pdf#p1")], ["Assunto:Guarda", " "])
+  build_text_index(db)
   scope = Scope(kinds=("reference",), limit=5, label="assunto:guarda")
   assert {p.origin for p in nearest(db, encoder, "medida?", scope)} == {
     "extra:a.pdf#p1",
     "extra:a.pdf#p2",
   }
   assert nearest(db, encoder, "medida?", Scope(kinds=("statute",), label="assunto:guarda")) == []
-  labels = db.execute("SELECT label FROM rag_labels").fetchall()
-  assert labels == [("assunto:guarda",)]
+  rows = db.search().where("document = 'extra:a.pdf'").select(["labels"]).to_list()
+  assert [row["labels"] for row in rows] == [["assunto:guarda"], ["assunto:guarda"]]

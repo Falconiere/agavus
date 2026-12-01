@@ -7,7 +7,6 @@ training side in the unified store (kind `oab`); dialogues: verified, explained 
 import argparse
 import hashlib
 import json
-import sqlite3
 import sys
 import threading
 from collections.abc import Callable
@@ -31,21 +30,19 @@ from agavus.model.oab import (
   trainable,
 )
 from agavus.retrieve import research
-from agavus.retrieve.encoder import load_encoder
 
 
 def statute_retriever(data: Path) -> Callable[[str], list[str]]:
-  """Closest statute passages from the unified store; one locked read-only connection."""
-  encoder = load_encoder(data)
+  """Closest statute passages from the unified store (hybrid search), one lock for threads."""
+  encoder = research.index_encoder(data)
   if encoder is None:
     raise ValueError("Local multilingual encoder unavailable")
-  path = (data / "store/agathe.db").resolve()
-  db = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=60, check_same_thread=False)
+  table = research.encoder_table(data, encoder)
   lock = threading.Lock()
 
   def retrieve(question: str) -> list[str]:
     with lock:
-      found = research.nearest(db, encoder, question[:2000], research.Scope(kinds=("statute",)))
+      found = research.nearest(table, encoder, question[:2000], research.Scope(kinds=("statute",)))
     return [f"{p.origin}: {p.text[:1200]}" for p in found]
 
   return retrieve

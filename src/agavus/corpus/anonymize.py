@@ -53,3 +53,14 @@ def anonymize(text: str) -> str:
 def contains_personal_data(text: str) -> bool:
   """Scan for residual high-confidence personal data (CPF, email, phone)."""
   return any(pattern.search(text) for pattern in (_CPF, _EMAIL, _PHONE))
+
+
+def strip_personal_data(text: str) -> str:
+  """Blank exactly the strings `contains_personal_data` would flag, keeping the rest verbatim.
+  Repeats while a blanking exposes a new match (bounded)."""
+  for _ in range(3):
+    if not contains_personal_data(text):
+      break
+    for pattern in (_CPF, _EMAIL, _PHONE):
+      text = pattern.sub("[removido]", text)
+  return text

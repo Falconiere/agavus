@@ -1,8 +1,10 @@
 """Narrow typed surface used by the optional local experiment and CPU tests."""
 
 from dataclasses import dataclass
+from pathlib import Path
 
-from torch import nn
+from tokenizers import Tokenizer
+from torch import Tensor, nn
 
 class PretrainedConfig:
   hidden_size: int
@@ -19,6 +21,9 @@ class AutoModel:
     *,
     local_files_only: bool = False,
     trust_remote_code: bool = False,
+    revision: str | None = None,
+    dtype: object = None,
+    cache_dir: Path | None = None,
   ) -> PreTrainedModel: ...
 
 class BertConfig(PretrainedConfig):
@@ -39,12 +44,32 @@ class BertModel(PreTrainedModel):
   def __init__(self, config: BertConfig) -> None: ...
 
 # Agathe fine-tuning on the rented GPU (src/agavus/gpu/sft.py).
+class BatchEncoding(dict[str, Tensor]):
+  def to(self, device: str) -> BatchEncoding: ...
+
 class PreTrainedTokenizerBase:
+  backend_tokenizer: Tokenizer
   def save_pretrained(self, save_directory: str) -> tuple[str, ...]: ...
+  def __call__(
+    self,
+    text: list[str],
+    *,
+    padding: bool = False,
+    truncation: bool = False,
+    max_length: int | None = None,
+    return_tensors: str | None = None,
+  ) -> BatchEncoding: ...
 
 class AutoTokenizer:
   @classmethod
-  def from_pretrained(cls, pretrained_model_name_or_path: str) -> PreTrainedTokenizerBase: ...
+  def from_pretrained(
+    cls,
+    pretrained_model_name_or_path: str,
+    *,
+    revision: str | None = None,
+    padding_side: str | None = None,
+    cache_dir: Path | None = None,
+  ) -> PreTrainedTokenizerBase: ...
 
 class BitsAndBytesConfig:
   def __init__(
