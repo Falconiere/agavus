@@ -41,10 +41,11 @@ def _document(message: str) -> dict[str, object]:
   return {**DOCUMENT, "message": message}
 
 
-def test_live_document_names_its_source_and_holds_only_the_session(tmp_path: Path) -> None:
+def test_live_document_names_its_source_and_holds_the_session_and_jobs(tmp_path: Path) -> None:
   document = live_payload(_sources(tmp_path))
 
-  assert set(document) == {"generated_at", "source", "training_session"}
+  assert set(document) == {"generated_at", "source", "training_session", "jobs"}
+  assert document["jobs"] == []
   assert document["source"] == str(tmp_path / "data" / SESSION)
   assert document["training_session"] == {"state": "empty", "reason": NO_SESSION}
 

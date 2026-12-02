@@ -10,7 +10,7 @@ admits only the requested kinds, so private collections never leak into default 
 import argparse
 import hashlib
 import json
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from itertools import batched
@@ -146,11 +146,14 @@ def _existing(
   return found
 
 
-def put(table: Table, encoder: IndexEncoder, passages: Sequence[Passage]) -> int:
-  """Index a batch; reruns add nothing and a changed source text raises. Returns rows added."""
+def put(
+  table: Table, encoder: IndexEncoder, passages: Sequence[Passage], *, check: bool = True
+) -> int:
+  """Index a batch; reruns add nothing and a changed source text raises. Returns rows added.
+  `check=False` skips the stored-row lookup, for a fresh table whose caller tracks progress."""
   rows = [row for p in passages for row in _rows(p, encoder)]
-  fresh: list[dict[str, object]] = []
-  for kind in {str(row["kind"]) for row in rows}:
+  fresh: list[dict[str, object]] = [] if check else rows
+  for kind in {str(row["kind"]) for row in rows} if check else ():
     mine = [row for row in rows if row["kind"] == kind]
     stored = _existing(table, kind, sorted({str(row["root"]) for row in mine}))
     for root in {str(row["root"]) for row in mine}:
@@ -269,18 +272,24 @@ def _tag_all(table: Table, kind: str, labels: dict[str, list[str]]) -> None:
     tag(table, kind, [doc], names)
 
 
-def index_all(data: Path, items: Iterable[Passage], kind: str) -> int:
-  """Embed passages in batches with progress; returns how many passages were seen. Raises when
-  the local encoder is missing."""
+def index_all(
+  data: Path, items: Iterable[Passage], kind: str, report: Callable[[int], None] | None = None
+) -> int:
+  """Embed passages in batches with progress (`report` gets the running count); returns how
+  many passages were seen. Raises when the local encoder is missing."""
   encoder = index_encoder(data)
   if encoder is None:
     raise ValueError("Local multilingual encoder unavailable")
   count = 0
   with writable(data, encoder) as table:
-    for batch in batched(items, 32):
+    for number, batch in enumerate(batched(items, 32), 1):
       put(table, encoder, list(batch))
       count += len(batch)
       print(f"\rindexed {count} {kind} passages", end="", flush=True)
+      if report:
+        report(count)
+      if number % 200 == 0:
+        table.optimize()  # merge small per-batch fragments so lookups stay fast
   print(f'\nSearch: uv run python -m agavus.retrieve.research --kind {kind} "…"')
   return count
 

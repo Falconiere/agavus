@@ -5,6 +5,7 @@ training session, every second) and `/api/status` (the rented machines, every 30
 """
 
 from agavus.status.page_chart import CHART_SCRIPT
+from agavus.status.page_jobs import JOBS_SCRIPT, JOBS_STYLE
 from agavus.status.page_log import LOG_SCRIPT
 from agavus.status.page_session import SESSION_SCRIPT
 from agavus.status.page_style import STYLE
@@ -44,6 +45,11 @@ _TEMPLATE = r"""<!doctype html>
 <main class="wrap">
   <p id="offline" class="callout bad" role="alert" hidden></p>
   <p id="stale" class="callout warn" role="status" hidden></p>
+  <section id="jobs-card" class="card" aria-labelledby="jobs-title" hidden>
+    <div class="card-head"><h2 id="jobs-title">Background jobs</h2><span id="jobs-sub"
+      class="legend"></span></div>
+    <div id="jobs" class="jobs"></div>
+  </section>
   <section id="hero" class="card hero empty" aria-labelledby="message">
     <div class="hero-main">
       <div id="ring" class="ring" role="progressbar" aria-label="Training progress"
@@ -116,6 +122,7 @@ _TEMPLATE = r"""<!doctype html>
 /*TIME_SCRIPT*/
 /*CHART_SCRIPT*/
 /*LOG_SCRIPT*/
+/*JOBS_SCRIPT*/
 /*SESSION_SCRIPT*/
 </script>
 </body>
@@ -124,9 +131,10 @@ _TEMPLATE = r"""<!doctype html>
 
 PAGE = (
   _TEMPLATE.replace("/*POLICY*/", POLICY)
-  .replace("/*STYLE*/", STYLE)
+  .replace("/*STYLE*/", STYLE + JOBS_STYLE)
   .replace("/*TIME_SCRIPT*/", TIME_SCRIPT)
   .replace("/*CHART_SCRIPT*/", CHART_SCRIPT)
   .replace("/*LOG_SCRIPT*/", LOG_SCRIPT)
+  .replace("/*JOBS_SCRIPT*/", JOBS_SCRIPT)
   .replace("/*SESSION_SCRIPT*/", SESSION_SCRIPT)
 )

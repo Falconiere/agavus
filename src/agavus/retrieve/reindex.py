@@ -7,6 +7,7 @@
   export-court   every anonymized DJEN decision (residual contacts blanked) -> JSONL for the GPU
   box-embed      on the rented GPU: embed an exported JSONL into a LanceDB folder there
   import-court   merge that folder (downloaded) into the local table
+  watch-box      on this Mac: mirror the GPU job's progress and cost into the dashboard
 
 Every path goes through `research.put`, so attribution, the privacy scan and conflict checks
 are the same everywhere. Reruns skip what is already embedded.
@@ -14,21 +15,46 @@ are the same everywhere. Reruns skip what is already embedded.
 
 import argparse
 import json
+import shlex
 import sqlite3
 import sys
+import time
+from collections import Counter
 from collections.abc import Iterator
 from contextlib import closing
-from itertools import batched
+from itertools import batched, islice
 from pathlib import Path
 
 import lancedb
 
 from agavus.config.settings import load_settings
 from agavus.corpus.anonymize import contains_personal_data, strip_personal_data
+from agavus.gpu import provider
+from agavus.gpu.box import BoxError, box_at
+from agavus.gpu.provider import ProviderError
 from agavus.retrieve import research
 from agavus.retrieve.encoder import IndexEncoder
 from agavus.retrieve.research import FRAGMENT, Passage
+from agavus.status.jobs import Job, Meter
 
+# Dashboard titles and plain-language explanations (python -m agavus.status).
+JOBS = {
+  "current": (
+    "Re-embed your documents",
+    "Your case, OAB exams, PDFs and publications are turned into vectors (numbers that capture "
+    "meaning) by the new Qwen3 model, so Agathe finds them by meaning, not only by words.",
+  ),
+  "statutes": (
+    "Re-embed every federal law article",
+    "Each Planalto article becomes a Qwen3 vector, so a question finds the right article even "
+    "when it uses different words.",
+  ),
+  "court": (
+    "Embed court decisions on the GPU",
+    "The anonymized DJEN decisions are turned into Qwen3 vectors on the rented GPU, about ten "
+    "times faster than this Mac; the result is then copied back and merged.",
+  ),
+}
 E5_TABLE = "passages"
 COURT_CREDIT = "DJEN/CNJ: decisão publicada, anonimizada na ingestão (texto do corpus local)"
 
@@ -59,16 +85,21 @@ def _fragment(origin: str) -> int:
 
 
 def statutes(data: Path) -> Iterator[Passage]:
-  """Every Planalto article, cited by law name and article number, credited to its URL."""
+  """Every distinct Planalto article (the store holds many repeated copies of the same law),
+  cited by law name and article, or by its source reference when two laws share a name."""
   path = (data / "store/agathe.db").resolve()
+  query = (
+    "SELECT origin_ref, name, url, text FROM articles"
+    " WHERE id IN (SELECT MIN(id) FROM articles GROUP BY origin_ref) ORDER BY id"
+  )
   with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as db:
-    for name, number, url, text in db.execute(
-      "SELECT name, number, url, text FROM articles ORDER BY id"
-    ):
-      if text and text.strip() and not contains_personal_data(text):
-        origin = f"{name}, art. {number}"
-        labels = ("fonte:planalto",)
-        yield Passage("statute", origin, text, f"Planalto: {url}", labels)
+    rows = db.execute(query).fetchall()
+  cites = [f"{name}, {ref.split(', ', 1)[1]}" if ", " in ref else ref for ref, name, _, _ in rows]
+  shared = {cite for cite, many in Counter(cites).items() if many > 1}
+  for (ref, _, url, text), cite in zip(rows, cites, strict=True):
+    if text and text.strip() and not contains_personal_data(text):
+      origin = ref if cite in shared else cite
+      yield Passage("statute", origin, text, f"Planalto: {url}", ("fonte:planalto",))
 
 
 def export_court(data: Path, target: Path) -> int:
@@ -93,24 +124,23 @@ def export_court(data: Path, target: Path) -> int:
 
 
 def box_embed(source: Path, folder: Path, encoder: IndexEncoder) -> int:
-  """On the GPU: embed exported passages into a LanceDB folder, resumable; writes progress."""
+  """On the GPU: embed exported passages into a LanceDB folder; writes progress and resumes
+  after the last finished batch. Passages failing the privacy scan are skipped and counted."""
   table = research.open_table(folder, encoder.version, encoder.dimension)
   progress = folder / "progress.json"
-  done = rejected = 0
+  state = json.loads(progress.read_text(encoding="utf-8")) if progress.exists() else {}
+  done, rejected = int(state.get("done", 0)), int(state.get("rejected", 0))
   with source.open(encoding="utf-8") as stream:
-    for lines in batched(stream, 256):
-      batch = [Passage(**{**r, "labels": tuple(r["labels"])}) for r in map(json.loads, lines)]
-      try:
-        research.put(table, encoder, batch)
-      except ValueError:  # one bad passage must not stop the run: retry one by one
-        for passage in batch:
-          try:
-            research.put(table, encoder, [passage])
-          except ValueError as error:
-            rejected += 1
-            print(f"rejected {passage.origin[:80]}: {error}", flush=True)
+    for number, lines in enumerate(batched(islice(stream, done, None), 256), 1):
+      rows = [json.loads(line) for line in lines]
+      batch = [Passage(**{**r, "labels": tuple(r["labels"])}) for r in rows]
+      kept = [p for p in batch if not contains_personal_data(p.text)]
+      rejected += len(batch) - len(kept)
+      research.put(table, encoder, kept, check=False)  # resume is by line, not by lookup
       done += len(batch)
       progress.write_text(json.dumps({"done": done, "rejected": rejected}), encoding="utf-8")
+      if number % 50 == 0:
+        table.optimize()  # merge the small per-batch fragments
   final = {"done": done, "rejected": rejected, "finished": True}
   progress.write_text(json.dumps(final), encoding="utf-8")
   return done
@@ -124,25 +154,75 @@ def import_court(data: Path, folder: Path, encoder: IndexEncoder) -> int:
       str(row["root"])
       for row in local.search().where("kind = 'court'").select(["root"]).limit(10_000_000).to_list()
     }
-    fresh = [
-      row for row in remote.search().limit(10_000_000).to_list() if str(row["root"]) not in held
-    ]
+    fresh: list[dict[str, object]] = []
+    seen: set[str] = set()  # a batch replayed after an interruption appears twice remotely
+    for row in remote.search().limit(10_000_000).to_list():
+      if str(row["root"]) not in held and str(row["origin"]) not in seen:
+        seen.add(str(row["origin"]))
+        fresh.append(row)
     for start in range(0, len(fresh), 5000):
       local.add(fresh[start : start + 5000])
   return len(fresh)
 
 
+def index_tracked(data: Path, command: str, source: list[Passage]) -> None:
+  """Embed on this Mac while publishing progress to the dashboard."""
+  title, explanation = JOBS[command]
+  job = Job(f"embed-{command}", title, explanation, "mac", "passages", 0, len(source))
+  meter = Meter(data, job)
+  meter.update(0)
+  try:
+    research.index_all(data, source, command, meter.update)
+  except Exception as error:
+    meter.update(meter.job.done, state="failed", detail=f"{type(error).__name__}: {error}"[:300])
+    raise
+  meter.update(len(source), state="complete", detail="Embedded; text index rebuilt")
+
+
+def watch_box(data: Path, instance: str, folder: str, total: int) -> None:
+  """Mirror the GPU job's progress.json and the machine's cost into the dashboard until done."""
+  title, explanation = JOBS["court"]
+  meter = Meter(data, Job("embed-court", title, explanation, "gpu", "decisions", 0, total))
+  box, cost, tick = None, None, 0
+  while True:
+    try:
+      if box is None:
+        found = provider.machine(instance)
+        box = box_at(found.host, found.port, found.user)
+      state = json.loads(box.run(f"cat {shlex.quote(folder)}/progress.json", timeout=30))
+      if tick % 6 == 0:
+        cost = provider.usage(instance)[0]
+      finished = bool(state.get("finished"))
+      detail = f"{state.get('rejected', 0)} decisions left out by the privacy check"
+      meter.update(
+        int(state.get("done", 0)),
+        state="complete" if finished else "running",
+        detail=detail,
+        cost_brl=cost,
+      )
+      if finished:
+        return
+    except (BoxError, ProviderError, ValueError) as error:
+      box = None  # the address can change; look it up again next time
+      meter.update(meter.job.done, detail=f"Cannot reach the GPU right now: {error}"[:300])
+    tick += 1
+    time.sleep(10)
+
+
 def main(argv: list[str] | None = None) -> int:
   parser = argparse.ArgumentParser(prog="python -m agavus.retrieve.reindex", description=__doc__)
-  parser.add_argument(
-    "command", choices=["current", "statutes", "export-court", "box-embed", "import-court"]
-  )
+  parser.add_argument("command", choices=[*COMMANDS])
   parser.add_argument("--file", type=Path, help="JSONL to write or read")
   parser.add_argument("--folder", type=Path, help="LanceDB folder on the GPU or downloaded")
+  parser.add_argument("--instance", help="GPU Brasil instance id (watch-box)")
+  parser.add_argument("--total", type=int, default=0, help="items the GPU job holds (watch-box)")
   args = parser.parse_args(argv)
   data = load_settings().data_dir
   if args.command == "export-court":
     print(f"exported {export_court(data, args.file)} decisions -> {args.file}")
+    return 0
+  if args.command == "watch-box":
+    watch_box(data, args.instance, str(args.folder), args.total)
     return 0
   encoder = research.index_encoder(data)
   if encoder is None:
@@ -154,9 +234,11 @@ def main(argv: list[str] | None = None) -> int:
     print(f"merged {import_court(data, args.folder, encoder)} court rows")
   else:
     source = current(data) if args.command == "current" else statutes(data)
-    research.index_all(data, source, args.command)
+    index_tracked(data, args.command, list(source))
   return 0
 
+
+COMMANDS = ("current", "statutes", "export-court", "box-embed", "import-court", "watch-box")
 
 if __name__ == "__main__":
   sys.exit(main())

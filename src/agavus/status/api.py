@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 from agavus.config.settings import Settings
 from agavus.status import collect
+from agavus.status.jobs import jobs
 from agavus.status.page import PAGE
 from agavus.status.session import SESSION, session
 
@@ -45,6 +46,7 @@ def live_payload(sources: Sources) -> dict[str, object]:
     "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
     "source": str(sources.data_dir / SESSION),
     "training_session": session(sources.data_dir),
+    "jobs": jobs(sources.data_dir),
   }
 
 

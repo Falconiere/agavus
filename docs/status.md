@@ -102,6 +102,18 @@ dashboard only reads it (`agavus.status.session`). Fields: `run`, `updated_at` (
   make the whole file invalid. The page writes every piece of this text with `textContent`, so
   markup in a message or a log line is shown as text, never run.
 
+## Background jobs
+
+Long jobs that are not a training run (re-embedding the research index, GPU batches) each
+publish `<data_dir>/lab/jobs/<key>.json` through `agavus.status.jobs.Meter`, written
+atomically. The page shows one card per job above the training session: a progress bar,
+items done of total, speed over the last five minutes, time left with its clock time, where
+it runs, GPU cost when known, and a plain-language note on what the job does. A job on a
+rented GPU is mirrored by a watcher on this Mac
+(`python -m agavus.retrieve.reindex watch-box --instance <id> --folder <box folder> --total N`).
+A record that fails validation is left out; a running job with no update for three minutes
+is marked as possibly stopped.
+
 ## What the machine tile shows
 
 The tile comes from the live machine list, not from the session file, so it shows what is billing

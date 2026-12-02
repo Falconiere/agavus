@@ -217,6 +217,7 @@ function paint() {
     if (ready) paintReady(d.session, now);
     else paintEmpty(d);
     paintMachine(ready ? d.session : null, now);
+    paintJobs(now);
     if (app.live) put($("source"), app.live.source);
   } catch (error) {
     problem = `The page could not draw this update: ${error.message}`;
