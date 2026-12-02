@@ -119,3 +119,15 @@ def test_labels_select_whole_documents_and_never_widen_the_kinds(tmp_path: Path)
   assert nearest(db, encoder, "medida?", Scope(kinds=("statute",), label="assunto:guarda")) == []
   rows = db.search().where("document = 'extra:a.pdf'").select(["labels"]).to_list()
   assert [row["labels"] for row in rows] == [["assunto:guarda"], ["assunto:guarda"]]
+
+
+def test_full_statute_store_joins_only_when_curated_statutes_are_far(tmp_path: Path) -> None:
+  db = open_table(tmp_path)
+  encoder = AxisEncoder()
+  far = Passage("statute", "Lei 1/2000, art. 1", "outro assunto", "curado")
+  full = Passage("statute", "Lei nº 2, art. 2", "medida", "Planalto", ("fonte:planalto",))
+  put(db, encoder, (far, full))
+  assert nearest(db, encoder, "medida?", Scope(kinds=("statute",), limit=1)) == [full]
+  near = Passage("statute", "Lei 1/2000, art. 3", "medida protetiva", "curado")
+  put(db, encoder, (near,))
+  assert nearest(db, encoder, "medida?", Scope(kinds=("statute",), limit=2)) == [near, far]

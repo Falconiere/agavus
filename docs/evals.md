@@ -141,6 +141,19 @@ first hits on dev (25 to 16 for e5). The full Planalto store misses core domain 
 Penha article, no Civil Code family book), so the curated statutes must stay in every index.
 Court decisions and owner documents have no gold set yet; Qwen3's gain there is unmeasured.
 
+Applied the same day: statute lookups are by meaning only over the curated statutes, and the
+full Planalto store joins only when the best curated match is farther than 0.80 (above every
+correct first hit on dev). Through `research.nearest`:
+
+| Live search | Dev | Hidden | Fresh |
+| --- | --- | --- | --- |
+| Qwen3, all statutes, hybrid (live before) | 12/26/0.45 | 16/26/0.50 | 21/30/0.68 |
+| e5, curated, meaning | 25/27/0.65 | 23/28/0.64 | 25/30/0.76 |
+| **Qwen3, curated first + fallback** | **25/30/0.67** | 19/29/0.58 | **27/30/0.79** |
+
+The fallback fires on a few hidden questions and costs one first hit and two top-5 there
+against curated-only; it is what lets articles outside the curated set be found at all.
+
 ## Retrieval by meaning (2026-11-25, retrieval-v1)
 
 80 authored questions (40 dev, 40 hidden; not reviewed by a lawyer), on the

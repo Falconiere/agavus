@@ -15,6 +15,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from itertools import batched
 from pathlib import Path
+from typing import cast
 
 import lancedb
 import numpy as np
@@ -36,6 +37,10 @@ FOLDER = Path("store/lancedb")
 TABLE = "passages"  # e5 (the original table); other encoders get their own, see table_name
 DIMENSION = 384  # multilingual-e5-small
 FRAGMENT = " · fragmento "
+PLANALTO = "array_has(labels, 'fonte:planalto')"  # the full federal store; curated rows lack it
+# Above every correct first hit on retrieval dev (Qwen3, max 0.789); only the Qwen3 table holds
+# Planalto rows, so the value is never applied to another encoder's distances.
+FALLBACK_DISTANCE = 0.8
 
 
 @dataclass(frozen=True)
@@ -191,30 +196,44 @@ def _where(scope: Scope) -> str:
   return clause
 
 
+def _closest(table: Table, vector: list[float], where: str, limit: int) -> list[dict[str, object]]:
+  return table.search(vector).where(where, prefilter=True).limit(limit).to_list()
+
+
 def nearest(
   table: Table, encoder: IndexEncoder, question: str, scope: Scope = ANY_PUBLIC
 ) -> list[Passage]:
-  """Hybrid lookup (BM25 + vector, RRF) inside the scope's kinds and label; original texts and
-  credits come back. Before the text index exists it falls back to vector search (E5 vectors
-  are normalized, so the default L2 distance ranks exactly like cosine)."""
+  """Lookup inside the scope's kinds and label; original texts and credits come back.
+
+  With statutes in scope the search is by meaning only over the curated statutes, and the full
+  Planalto store joins only when the best curated match is farther than FALLBACK_DISTANCE
+  (docs/evals.md, 2026-12-02: BM25 fusion and the full store both cost first hits). Other
+  scopes are hybrid (BM25 + vector, RRF), or vector-only before the text index exists.
+  Vectors are normalized, so the default L2 distance ranks exactly like cosine."""
   if not question.strip() or scope.limit < 1 or not scope.kinds or table.count_rows() == 0:
     return []
   vector = encoder.encode_queries([question])[0].astype("<f4").tolist()
   where = _where(scope)
-  if table.list_indices():
-    query = (
+  if "statute" in scope.kinds:
+    rows = _closest(table, vector, f"{where} AND NOT {PLANALTO}", scope.limit)
+    if not rows or float(cast(float, rows[0]["_distance"])) > FALLBACK_DISTANCE:
+      rows += _closest(table, vector, f"{where} AND {PLANALTO}", scope.limit)
+      rows = sorted(rows, key=lambda row: float(cast(float, row["_distance"])))[: scope.limit]
+  elif table.list_indices():
+    rows = (
       table.search(query_type="hybrid", vector_column_name="vector", fts_columns="text")
       .vector(vector)
       .text(question)
       .where(where, prefilter=True)
       .rerank(RRFReranker())
       .limit(scope.limit)
+      .to_list()
     )
   else:
-    query = table.search(vector).where(where, prefilter=True).limit(scope.limit)
+    rows = _closest(table, vector, where, scope.limit)
   return [
     Passage(str(row["kind"]), str(row["origin"]), str(row["text"]), str(row["credit"]))
-    for row in query.to_list()
+    for row in rows
   ]
 
 

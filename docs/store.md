@@ -79,9 +79,11 @@ multiple distinct students may share one report run.
 
 The research index is an embedded **LanceDB** store at `<data_dir>/store/lancedb`, one table per
 encoder (`passages` for e5, `passages-qwen3-embedding-0-6b` for Qwen3), selected by
-`AGAVUS_RESEARCH_ENCODER` (`e5` or `qwen3`). Lookups are hybrid: LanceDB's BM25 full-text index
-(Portuguese stemming, accents folded) fused with the vector search by reciprocal rank fusion,
-after a SQL prefilter on the allowed kinds and label. Every row keeps its kind, citable origin,
+`AGAVUS_RESEARCH_ENCODER` (`e5` or `qwen3`). Statute lookups are by meaning only over the curated statutes; the
+full Planalto store (label `fonte:planalto`) joins only when the best curated match is far
+(`FALLBACK_DISTANCE`, docs/evals.md). Other lookups are hybrid: LanceDB's BM25 full-text index
+(Portuguese stemming, accents folded) fused with the vector search by reciprocal rank fusion.
+All run after a SQL prefilter on the allowed kinds and label. Every row keeps its kind, citable origin,
 credit, verbatim text, labels and vector; a changed source text raises a conflict.
 `python -m agavus.retrieve.reindex current|statutes|export-court|export-statutes|box-embed|import-box`
 rebuilds the index from its sources (court decisions and statutes can be embedded on a rented GPU
