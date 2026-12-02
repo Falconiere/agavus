@@ -6,14 +6,16 @@ from pathlib import Path
 import pytest
 
 from agavus.gpu import remote
-from agavus.gpu.box import BoxError, box_at, sha256
+from agavus.gpu.box import Box, BoxError, box_at, sha256
 from agavus.gpu.provider import _machine
 from agavus.gpu.session import (
   BANNED_COUNTRIES,
+  SSH_RETRIES,
   Context,
   Plan,
   StageError,
   _connect,
+  _poll_patiently,
   _training_message,
   _wait,
   gpu_lines,
@@ -122,3 +124,27 @@ def test_machine_location_is_read_and_china_is_banned() -> None:
   assert country in BANNED_COUNTRIES and place == "Hohhot, CN, AS4134"
   assert location('{"city": "Stockholm", "country": "SE"}')[0] not in BANNED_COUNTRIES
   assert location("curl: timed out") == ("?", "unknown location")
+
+
+def _flaky(drops: int) -> Box:
+  """A machine whose SSH drops `drops` times before reporting a finished run."""
+  replies = iter([""] * drops + ["done\n{}\n0\n"])
+
+  class Flaky(Box):
+    def run(self, remote: str, *, timeout: float = 120, stdin: bytes | None = None) -> str:
+      reply = next(replies)
+      if not reply:
+        raise BoxError("remote command failed (exit 255): ")
+      return reply
+
+  return Flaky("h", PORT, "root")
+
+
+def test_following_rides_out_short_ssh_drops(tmp_path: Path) -> None:
+  ctx = _context(tmp_path)
+  ctx.sleep = lambda _: None
+  ctx.box = _flaky(SSH_RETRIES - 1)
+  assert _poll_patiently(ctx, "r") == "done"
+  ctx.box = _flaky(SSH_RETRIES)
+  with pytest.raises(BoxError):
+    _poll_patiently(ctx, "r")

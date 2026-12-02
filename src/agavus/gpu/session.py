@@ -28,6 +28,8 @@ BANNED_COUNTRIES = frozenset({"CN"})
 POLL_SECONDS = 15
 TRAIN_POLL_SECONDS = 5  # the live log and progress refresh while training
 COST_EVERY = 60  # training polls between provider cost checks (about 5 min)
+SSH_RETRIES = 6  # dropped polls in a row (about 3 min) before following gives up
+RETRY_SECONDS = 30
 _ESCAPES = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")  # cursor moves from nested progress bars
 _GONE = {"deleting", "deleted", "error", "failed"}
 type Outcome = tuple[str, bool]  # (plain-language detail, skipped because already done)
@@ -238,6 +240,17 @@ def _training_message(training: dict[str, object]) -> str:
   return f"Training: step {step} of {total}{left}"
 
 
+def _poll_patiently(ctx: Context, run: str) -> str:
+  """`_poll_training` riding out short SSH drops: the job runs in tmux on the machine anyway."""
+  for _ in range(SSH_RETRIES - 1):
+    try:
+      return _poll_training(ctx, run)
+    except BoxError as error:
+      ctx.tracker.note(f"Lost the connection for a moment, retrying ({error})")
+      ctx.sleep(RETRY_SECONDS)
+  return _poll_training(ctx, run)
+
+
 def _follow(ctx: Context, start: Callable[[], None], what: str) -> Outcome:
   """Start the run's job unless it is done or running, then follow it to its DONE marker."""
   run = ctx.tracker.run
@@ -252,7 +265,7 @@ def _follow(ctx: Context, start: Callable[[], None], what: str) -> Outcome:
         raise StageError(f"the adapter {ctx.plan.continue_from} is missing") from error
     start()
   polls = 0
-  while (status := _poll_training(ctx, run)) != "done":
+  while (status := _poll_patiently(ctx, run)) != "done":
     if status == "stopped":
       tail = ctx.remote().run(remote.log_tail(run)).strip().replace("\n", " | ")
       raise StageError(f"the job stopped without finishing; re-run to resume. Log: {tail}")
