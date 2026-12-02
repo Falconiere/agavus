@@ -152,6 +152,37 @@ cached judgments under `lab/eval/answers/`. The case question ids were renumbere
 scoring, because several situations from one chunk had reused ids. The renumbering kept
 prompt order, so every answer still belongs to its question.
 
+## Gemma 4 alone against Agathe v2 (2026-12-02, baseline-v1)
+
+Same 128 questions, prompts and judges as epoch 1 above. Adapter `agathe-sft-4230573b-e2`:
+two epochs on training set v2 (`python -m agavus.model.train_set`, 1,062 conversations of
+cited legal dialogues, OAB objective dialogues and one general conversation per three legal
+ones). Validation loss went 0.412, 0.405, 0.404 at steps 100, 200 and 216. One vip A40
+(Stockholm) trained and answered in 4.7 h for about R$106. All 384 judgments came back.
+
+| Part | Area | n | Gemma 4 | Agathe v2 |
+|---|---|---|---|---|
+| case | F | 21 | 3.48 / 71% / 70% | 1.81 / 35% / 92% |
+| case | M | 64 | 3.56 / 92% / 69% | 2.49 / 78% / 94% |
+| dialogue | F | 14 | 4.19 / 83% / 83% | 4.43 / 86% / 93% |
+| dialogue | M | 13 | 3.72 / 77% / 64% | 4.13 / 77% / 85% |
+| OAB written | F | 10 | 2.83 / 13% / 33% | 2.33 / 10% / 23% |
+| OAB written | civil | 6 | 3.33 / 6% / 44% | 2.89 / 17% / 22% |
+| all | | 128 | 3.56 / 76% / 66% | 2.77 / 63% / 84% |
+
+v2 beats base Gemma 4 on the held-out dialogues, both family and Maria da Penha, and is
+rated safer almost everywhere. It loses badly on the case questions, so overall it falls
+below epoch 1. Correctness by judge: Claude 3.56 against 2.47, Codex 3.54 against 2.86, Jev
+3.59 against 2.97. Base wins 98 questions, v2 19, and 11 tie.
+
+The cause is the format v2 learned. Its answer is the article it was shown plus a `Fonte`
+line, in the shape of the training dialogues. The median answer is 221 characters on
+dialogues and 1,251 on case questions, against 1,225 and 2,463 for base. A case question
+needs the facts applied to the law, and v2 usually quotes one article and stops. Its safety
+is high because a bare quotation gives no risky advice, not because it reasons better.
+v2 does not ship. The next set needs answers that apply the quoted article to the facts,
+such as case-situation answers written by the teacher.
+
 ## Qwen3-Embedding against e5 on LanceDB (2026-12-02, retrieval-v1 + fresh)
 
 Same authored questions (dev 40, hidden 40, fresh 36 with a reference; hidden and dev were
