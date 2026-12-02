@@ -85,8 +85,10 @@ full Planalto store (label `fonte:planalto`) joins only when the best curated ma
 (Portuguese stemming, accents folded) fused with the vector search by reciprocal rank fusion.
 All run after a SQL prefilter on the allowed kinds and label. Every row keeps its kind, citable origin,
 credit, verbatim text, labels and vector; a changed source text raises a conflict.
-`python -m agavus.retrieve.reindex current|statutes|export-court|export-statutes|box-embed|import-box`
-rebuilds the index from its sources (court decisions and statutes can be embedded on a rented GPU
+`python -m agavus.retrieve.reindex current|statutes|dialogues|export-court|export-statutes|box-embed|import-box`
+rebuilds the index from its sources (`dialogues` mirrors the dialogue pool's accepted legal
+dialogues as `example` passages labelled `fonte:dialogue-pool`, removing revoked ones; rerun
+it after a collection round) (court decisions and statutes can be embedded on a rented GPU
 through `box-embed` and merged back with `import-box`). Embedding is always a local model: nothing is
 sent to an embedding API.
 

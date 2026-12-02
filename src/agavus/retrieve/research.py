@@ -10,6 +10,7 @@ admits only the requested kinds, so private collections never leak into default 
 import argparse
 import hashlib
 import json
+import sqlite3
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -260,6 +261,12 @@ def index_encoder(data: Path, name: str | None = None) -> IndexEncoder | None:
 
     return Qwen3Encoder(data / "models" / "qwen3")
   return load_encoder(data)
+
+
+def read_store(data: Path) -> sqlite3.Connection:
+  """The unified store (`<data_dir>/store/agathe.db`) opened read-only; close it after use."""
+  path = (data / "store/agathe.db").resolve()
+  return sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)
 
 
 def encoder_table(data: Path, encoder: IndexEncoder) -> Table:

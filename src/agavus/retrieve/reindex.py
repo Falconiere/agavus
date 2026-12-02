@@ -5,6 +5,7 @@
                  the curated statutes stay because the Planalto store misses core family and
                  Maria da Penha articles
   statutes       all Planalto articles in the unified store (`articles` table)
+  dialogues      mirror the dialogue pool's accepted legal dialogues (new added, revoked removed)
   export-court   every anonymized DJEN decision (residual contacts blanked) -> JSONL for the GPU
   export-statutes  every distinct Planalto article -> JSONL for the GPU
   box-embed      on the rented GPU: embed an exported JSONL into a LanceDB folder there
@@ -20,7 +21,6 @@ are the same everywhere. Reruns skip what is already embedded.
 import argparse
 import json
 import shlex
-import sqlite3
 import sys
 import time
 from collections import Counter
@@ -39,6 +39,7 @@ from agavus.gpu import provider
 from agavus.gpu.box import BoxError, box_at
 from agavus.gpu.provider import ProviderError
 from agavus.retrieve import research
+from agavus.retrieve.dialogue_sync import sync_dialogues
 from agavus.retrieve.encoder import IndexEncoder
 from agavus.retrieve.research import FRAGMENT, Passage
 from agavus.status.jobs import Job, Meter
@@ -93,12 +94,11 @@ def _fragment(origin: str) -> int:
 def statutes(data: Path) -> Iterator[Passage]:
   """Every distinct Planalto article (the store holds many repeated copies of the same law),
   cited by law name and article, or by its source reference when two laws share a name."""
-  path = (data / "store/agathe.db").resolve()
   query = (
     "SELECT origin_ref, name, url, text FROM articles"
     " WHERE id IN (SELECT MIN(id) FROM articles GROUP BY origin_ref) ORDER BY id"
   )
-  with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as db:
+  with closing(research.read_store(data)) as db:
     rows = db.execute(query).fetchall()
   cites = [f"{name}, {ref.split(', ', 1)[1]}" if ", " in ref else ref for ref, name, _, _ in rows]
   shared = {cite for cite, many in Counter(cites).items() if many > 1}
@@ -110,10 +110,9 @@ def statutes(data: Path) -> Iterator[Passage]:
 
 def export_court(data: Path, target: Path) -> int:
   """Every anonymized DJEN decision as JSONL passages; residual contacts are blanked."""
-  path = (data / "store/agathe.db").resolve()
   count = 0
   with (
-    closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as db,
+    closing(research.read_store(data)) as db,
     target.open("w", encoding="utf-8") as out,
   ):
     for origin, raw, label in db.execute(
@@ -291,6 +290,9 @@ def main(argv: list[str] | None = None) -> int:
     return 1
   if args.command == "box-embed":
     print(f"embedded {box_embed(args.file, args.folder, encoder)} decisions")
+  elif args.command == "dialogues":
+    added, removed = sync_dialogues(data, encoder)
+    print(f"dialogues: {added} added, {removed} removed")
   elif args.command == "import-box":
     print(f"merged {import_box(data, args.folder, encoder)} rows")
   elif args.command == "import-vectors":
@@ -304,6 +306,7 @@ def main(argv: list[str] | None = None) -> int:
 COMMANDS = (
   "current",
   "statutes",
+  "dialogues",
   "export-court",
   "export-statutes",
   "box-embed",
