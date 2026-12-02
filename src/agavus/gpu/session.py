@@ -213,6 +213,8 @@ def _poll_training(ctx: Context, run: str) -> str:
 def _training_message(training: dict[str, object]) -> str:
   step, total, eta = training.get("step"), training.get("total_steps"), training.get("eta_seconds")
   left = f", about {round(eta / 60)} min left" if isinstance(eta, int | float) else ""
+  if training.get("stage") == "answer":  # a scoring run (answer.py), not training
+    return f"Answering test questions: {step} of {total}{left}"
   return f"Training: step {step} of {total}{left}"
 
 
