@@ -5,9 +5,10 @@
                  skipped because `statutes` covers every federal article
   statutes       all Planalto articles in the unified store (`articles` table)
   export-court   every anonymized DJEN decision (residual contacts blanked) -> JSONL for the GPU
+  export-statutes  every distinct Planalto article -> JSONL for the GPU
   box-embed      on the rented GPU: embed an exported JSONL into a LanceDB folder there
-  import-court   merge that folder (downloaded) into the local table
-  watch-box      on this Mac: mirror the GPU job's progress and cost into the dashboard
+  import-box     merge that folder (downloaded) into the local table
+  watch-box      on this Mac: mirror a GPU job's progress and cost into the dashboard (--job)
 
 Every path goes through `research.put`, so attribution, the privacy scan and conflict checks
 are the same everywhere. Reruns skip what is already embedded.
@@ -146,19 +147,29 @@ def box_embed(source: Path, folder: Path, encoder: IndexEncoder) -> int:
   return done
 
 
-def import_court(data: Path, folder: Path, encoder: IndexEncoder) -> int:
-  """Merge a downloaded box folder into the local table (only roots not held yet)."""
+def export_statutes(data: Path, target: Path) -> int:
+  """Every distinct Planalto article as JSONL passages for the GPU."""
+  count = 0
+  with target.open("w", encoding="utf-8") as out:
+    for p in statutes(data):
+      row = {"kind": p.kind, "origin": p.origin, "text": p.text, "credit": p.credit}
+      out.write(json.dumps({**row, "labels": list(p.labels)}, ensure_ascii=False) + "\n")
+      count += 1
+  return count
+
+
+def import_box(data: Path, folder: Path, encoder: IndexEncoder) -> int:
+  """Merge a downloaded box folder into the local table (only sources not held yet)."""
   remote = research.open_table(folder, encoder.version, encoder.dimension)
   with research.writable(data, encoder) as local:
-    held = {
-      str(row["root"])
-      for row in local.search().where("kind = 'court'").select(["root"]).limit(10_000_000).to_list()
-    }
+    rows = local.search().select(["kind", "root"]).limit(10_000_000).to_list()
+    held = {(str(row["kind"]), str(row["root"])) for row in rows}
     fresh: list[dict[str, object]] = []
-    seen: set[str] = set()  # a batch replayed after an interruption appears twice remotely
+    seen: set[tuple[str, str]] = set()  # a batch replayed after an interruption appears twice
     for row in remote.search().limit(10_000_000).to_list():
-      if str(row["root"]) not in held and str(row["origin"]) not in seen:
-        seen.add(str(row["origin"]))
+      key = (str(row["kind"]), str(row["origin"]))
+      if (str(row["kind"]), str(row["root"])) not in held and key not in seen:
+        seen.add(key)
         fresh.append(row)
     for start in range(0, len(fresh), 5000):
       local.add(fresh[start : start + 5000])
@@ -179,10 +190,11 @@ def index_tracked(data: Path, command: str, source: list[Passage]) -> None:
   meter.update(len(source), state="complete", detail="Embedded; text index rebuilt")
 
 
-def watch_box(data: Path, instance: str, folder: str, total: int) -> None:
-  """Mirror the GPU job's progress.json and the machine's cost into the dashboard until done."""
-  title, explanation = JOBS["court"]
-  meter = Meter(data, Job("embed-court", title, explanation, "gpu", "decisions", 0, total))
+def watch_box(data: Path, instance: str, folder: str, total: int, job: str = "court") -> None:
+  """Mirror a GPU job's progress.json and the machine's cost into the dashboard until done."""
+  title, explanation = JOBS[job]
+  unit = "decisions" if job == "court" else "passages"
+  meter = Meter(data, Job(f"embed-{job}", title, explanation, "gpu", unit, 0, total))
   box, cost, tick = None, None, 0
   while True:
     try:
@@ -193,7 +205,7 @@ def watch_box(data: Path, instance: str, folder: str, total: int) -> None:
       if tick % 6 == 0:
         cost = provider.usage(instance)[0]
       finished = bool(state.get("finished"))
-      detail = f"{state.get('rejected', 0)} decisions left out by the privacy check"
+      detail = f"{state.get('rejected', 0)} {unit} left out by the privacy check"
       meter.update(
         int(state.get("done", 0)),
         state="complete" if finished else "running",
@@ -216,13 +228,15 @@ def main(argv: list[str] | None = None) -> int:
   parser.add_argument("--folder", type=Path, help="LanceDB folder on the GPU or downloaded")
   parser.add_argument("--instance", help="GPU Brasil instance id (watch-box)")
   parser.add_argument("--total", type=int, default=0, help="items the GPU job holds (watch-box)")
+  parser.add_argument("--job", choices=["court", "statutes"], default="court", help="(watch-box)")
   args = parser.parse_args(argv)
   data = load_settings().data_dir
-  if args.command == "export-court":
-    print(f"exported {export_court(data, args.file)} decisions -> {args.file}")
+  if args.command in ("export-court", "export-statutes"):
+    export = export_court if args.command == "export-court" else export_statutes
+    print(f"exported {export(data, args.file)} passages -> {args.file}")
     return 0
   if args.command == "watch-box":
-    watch_box(data, args.instance, str(args.folder), args.total)
+    watch_box(data, args.instance, str(args.folder), args.total, args.job)
     return 0
   encoder = research.index_encoder(data)
   if encoder is None:
@@ -230,15 +244,23 @@ def main(argv: list[str] | None = None) -> int:
     return 1
   if args.command == "box-embed":
     print(f"embedded {box_embed(args.file, args.folder, encoder)} decisions")
-  elif args.command == "import-court":
-    print(f"merged {import_court(data, args.folder, encoder)} court rows")
+  elif args.command == "import-box":
+    print(f"merged {import_box(data, args.folder, encoder)} rows")
   else:
     source = current(data) if args.command == "current" else statutes(data)
     index_tracked(data, args.command, list(source))
   return 0
 
 
-COMMANDS = ("current", "statutes", "export-court", "box-embed", "import-court", "watch-box")
+COMMANDS = (
+  "current",
+  "statutes",
+  "export-court",
+  "export-statutes",
+  "box-embed",
+  "import-box",
+  "watch-box",
+)
 
 if __name__ == "__main__":
   sys.exit(main())

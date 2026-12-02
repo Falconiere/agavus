@@ -83,9 +83,9 @@ encoder (`passages` for e5, `passages-qwen3-embedding-0-6b` for Qwen3), selected
 (Portuguese stemming, accents folded) fused with the vector search by reciprocal rank fusion,
 after a SQL prefilter on the allowed kinds and label. Every row keeps its kind, citable origin,
 credit, verbatim text, labels and vector; a changed source text raises a conflict.
-`python -m agavus.retrieve.reindex current|statutes|export-court|box-embed|import-court`
-rebuilds the index from its sources (court decisions are embedded on a rented GPU through
-`box-embed` and merged back with `import-court`). Embedding is always a local model: nothing is
+`python -m agavus.retrieve.reindex current|statutes|export-court|export-statutes|box-embed|import-box`
+rebuilds the index from its sources (court decisions and statutes can be embedded on a rented GPU
+through `box-embed` and merged back with `import-box`). Embedding is always a local model: nothing is
 sent to an embedding API.
 
 Run `uv run python -m agavus.retrieve.research "Como funciona a guarda compartilhada?"`
