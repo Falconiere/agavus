@@ -1,6 +1,7 @@
 """Job records: what a job publishes is what the dashboard reads; damaged records are skipped."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import cast
 
@@ -35,3 +36,19 @@ def test_damaged_or_unknown_records_are_left_out(tmp_path: Path) -> None:
 
 def test_page_has_the_jobs_card() -> None:
   assert 'id="jobs-card"' in PAGE and "function paintJobs" in PAGE
+
+
+def test_a_slow_job_sets_its_own_window_and_stale_threshold(tmp_path: Path) -> None:
+  slow = Job(
+    "collect-test", "Collect", "Reviews dialogues.", "mac", "dialogues", 0, 500, stale_after=1200
+  )
+  Meter(tmp_path, slow, window=3600).update(7)
+  (found,) = jobs(tmp_path)
+  assert (found["stale_after"], found["done"], found["total"]) == (1200, 7, 500)
+  assert "rateText" in PAGE and "j.stale_after" in PAGE
+
+
+def test_running_jobs_are_listed_first(tmp_path: Path) -> None:
+  Meter(tmp_path, replace(JOB, key="old")).update(10, state="complete")
+  Meter(tmp_path, replace(JOB, key="live")).update(3)
+  assert [job["key"] for job in jobs(tmp_path)] == ["live", "old"]

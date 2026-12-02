@@ -111,8 +111,11 @@ items done of total, speed over the last five minutes, time left with its clock 
 it runs, GPU cost when known, and a plain-language note on what the job does. A job on a
 rented GPU is mirrored by a watcher on this Mac
 (`python -m agavus.retrieve.reindex watch-box --instance <id> --folder <box folder> --total N`).
-A record that fails validation is left out; a running job with no update for three minutes
-is marked as possibly stopped.
+Running jobs come first. A record that fails validation is left out; a running job with no
+update for `stale_after` seconds (three minutes unless the job sets more) is marked as
+possibly stopped, and a slow rate is shown per hour. The lab dialogue collection
+(`data/lab/dialogue-collection/collect.py`) publishes one job per legal area against its
+accepted-dialogue target.
 
 ## What the machine tile shows
 

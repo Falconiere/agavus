@@ -27,6 +27,7 @@ PLACES = ("mac", "gpu")
 JOB_STATES = ("running", "complete", "failed")
 MIN_MINUTES = 0.1  # before this, a rate is noise
 WINDOW_SECONDS = 300  # the rate follows the last five minutes, not the whole run
+STALE_SECONDS = 180
 
 
 @dataclass(frozen=True)
@@ -44,15 +45,17 @@ class Job:
   detail: str = ""
   rate_per_minute: float | None = None
   cost_brl: float | None = None
+  stale_after: int = STALE_SECONDS  # seconds without an update before the page warns
 
 
 @dataclass
 class Meter:
-  """Publishes a job's progress with its rate measured since this process started."""
+  """Publishes a job's progress with its rate over the last `window` seconds."""
 
   data_dir: Path
   job: Job
   started_at: str = field(default_factory=now)
+  window: float = WINDOW_SECONDS
   _seen: deque[tuple[float, int]] = field(default_factory=deque)
 
   def update(
@@ -66,7 +69,7 @@ class Meter:
     """Save the job with `done` items finished (and its state, detail and cost when given)."""
     clock = time.monotonic()
     self._seen.append((clock, done))
-    while clock - self._seen[0][0] > WINDOW_SECONDS:
+    while clock - self._seen[0][0] > self.window:
       self._seen.popleft()
     minutes = (clock - self._seen[0][0]) / 60
     rate = (done - self._seen[0][1]) / minutes if minutes > MIN_MINUTES else None
@@ -98,15 +101,18 @@ def _job(values: dict[str, object]) -> dict[str, object]:
     "cost_brl": _number(values.get("cost_brl"), "cost_brl"),
     "started_at": _stamp(values.get("started_at"), "started_at"),
     "updated_at": _stamp(values.get("updated_at"), "updated_at"),
+    "stale_after": _count(values.get("stale_after", STALE_SECONDS), "stale_after"),
   }
 
 
 def jobs(data: Path) -> list[dict[str, object]]:
-  """Every readable job record, oldest start first; a damaged record is left out."""
+  """Every readable job record, running ones first, then newest start first; a damaged record
+  is left out."""
   found: list[dict[str, object]] = []
   for path in sorted((data / JOBS).glob("*.json")):
     try:
       found.append(_job(_mapping(json.loads(path.read_text(encoding="utf-8")), "job")))
     except (OSError, ValueError, RecursionError, _InvalidSessionError):
       continue
-  return sorted(found, key=lambda job: str(job["started_at"]))
+  found.sort(key=lambda job: str(job["started_at"]), reverse=True)
+  return sorted(found, key=lambda job: job["state"] != "running")

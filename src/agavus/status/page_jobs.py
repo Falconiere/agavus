@@ -23,16 +23,16 @@ JOBS_STYLE = r"""
 """
 
 JOBS_SCRIPT = r"""
-const JOB_STALE_SECONDS = 180;
+const rateText = (r) => (r >= 1 ? `${count(r)}/min` : `${count(r * 60)}/h`);
 const PLACE = { mac: "on this Mac", gpu: "on the rented GPU" };
 const count = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 function jobFacts(j, now) {
   const updated = toMs(j.updated_at);
   const age = updated === null ? 0 : (now - updated) / 1000;
-  const stale = j.state === "running" && age > JOB_STALE_SECONDS;
+  const stale = j.state === "running" && age > j.stale_after;
   const facts = [[`${count(j.done)} of ${count(j.total)}`, j.unit], ["", PLACE[j.where]]];
   if (j.state === "running" && isNum(j.rate_per_minute) && j.rate_per_minute > 0) {
-    facts.push([`${count(j.rate_per_minute)}/min`, ""]);
+    facts.push([rateText(j.rate_per_minute), ""]);
     const left = (j.total - j.done) / j.rate_per_minute * 60;
     facts.push(["", `${leftText(left)} (done around ${clock(now + left * 1000)})`]);
   }
