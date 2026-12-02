@@ -43,9 +43,9 @@ class Machine:
 
 
 def _json(text: str) -> dict[str, object]:
-  start = text.find("{")  # an interactive fish config may print before the body
+  start = text.find("{")  # an interactive fish config may print before or after the body
   try:
-    data: object = json.loads(text[start:])
+    data: object = json.JSONDecoder().raw_decode(text, max(start, 0))[0]
   except ValueError as error:
     raise ProviderError("GPU Brasil returned no JSON object") from error
   if not isinstance(data, dict):
