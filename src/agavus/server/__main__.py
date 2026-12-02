@@ -78,6 +78,9 @@ def serve(arguments: Sequence[str]) -> int:
   parser.add_argument(
     "--search", type=Path, default=data_dir / SEARCH_FILE, help="índice de busca dos artigos"
   )
+  parser.add_argument(
+    "--bundle", type=Path, default=data_dir / BUNDLE_FILE, help="pacote de textos do checkpoint"
+  )
   options = parser.parse_args(arguments)
   run: Path = options.pilot or options.run
   torch.set_num_threads(THREADS)
@@ -85,7 +88,7 @@ def serve(arguments: Sequence[str]) -> int:
     if options.pilot:
       model, chat = load_base(run, options.tokenizer), True
     else:
-      model = load_checkpoint(run, data_dir / BUNDLE_FILE, options.tokenizer, data_dir)
+      model = load_checkpoint(run, options.bundle, options.tokenizer, data_dir)
       # Chat-tuned runs (`python -m agavus.model sft`) answer in turn format.
       chat = json.loads((run / "run.json").read_bytes()).get("chat") is True
   except (OSError, ValueError) as error:

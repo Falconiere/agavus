@@ -150,7 +150,8 @@ uv run --extra lab python -m agavus.server --run data/lab/runs/five-layer-civil-
 
 Open `http://127.0.0.1:7861`. One Python process serves the HTML, CSS and JavaScript
 in `chat/` and the model API. The lab command `uv run --extra dev python -m agavus.model chat`
-starts the same server. Both commands accept `--run DIRECTORY` and `--port PORT`.
+starts the same server. Both commands accept `--run DIRECTORY`, `--port PORT` and
+`--bundle FILE`, the text bundle the run was trained on (default `data/lab/export/texts.json`).
 
 The default checkpoint is `data/lab/runs/long-civil`. The server restores `model.pt` on
 CPU and checks the exported bundle (`data/lab/export/texts.json`) against the SHA-256

@@ -15,6 +15,22 @@ uv run python -m agavus.status --port 8000
 `AGAVUS_DATA_DIR` locates the data folder (see `.env.example`); a relative value resolves from the
 repository root (`agavus.status.api.sources_from`). Nothing else is configured.
 
+### Over HTTPS with Kiri
+
+`ops/router` runs one Caddy container on Kiri. Its `dev.kiri.domain` label publishes the
+dashboard at `https://status.agathe.kiri.localhost` and the chat (`python -m agavus.server`,
+port 7861) at `https://chat.agathe.kiri.localhost`. Both processes keep running on the Mac,
+because they need the private data folder, the models and the MacBook tunnel. Caddy forwards
+each name to `host.kiri.internal`. Kiri ends TLS with its local CA.
+
+```sh
+docker --context kiri compose -f ops/router/compose.yaml up -d
+uv run --extra lab python -m agavus.server --run data/lab/runs/q-dialogue-sft-v2-100m \
+  --bundle data/lab/export/bundles/texts-planalto-djen.json
+```
+
+A name answers 502 while its process is stopped.
+
 ## What the page shows
 
 In this order, all in the viewer's own time zone:

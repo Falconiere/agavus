@@ -1,0 +1,19 @@
+# Kiri ends TLS with its local CA and hands Caddy plain HTTP on :7490. The dashboard and the
+# chat run on this Mac (they need the private data dir, the models and the MacBook tunnel);
+# host.kiri.internal reaches the Mac's loopback.
+{
+	admin off
+	auto_https off
+}
+
+http://status.agathe.kiri.localhost:7490 {
+	reverse_proxy host.kiri.internal:7863 {
+		flush_interval -1
+	}
+}
+
+http://chat.agathe.kiri.localhost:7490 {
+	reverse_proxy host.kiri.internal:7861 {
+		flush_interval -1
+	}
+}

@@ -1,0 +1,13 @@
+# https://status.agathe.kiri.localhost (dashboard, `python -m agavus.status`) and
+# https://chat.agathe.kiri.localhost (chat, `python -m agavus.server`), on Kiri:
+#   docker --context kiri compose -f ops/router/compose.yaml up -d
+services:
+  router:
+    image: caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+    container_name: agathe-router
+    restart: unless-stopped
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    labels:
+      dev.kiri.domain: status.agathe,chat.agathe
+      dev.kiri.http.port: "7490"
