@@ -20,7 +20,7 @@ import torch
 from peft import PeftModel
 from transformers import AutoModelForCausalLM, AutoTokenizer, PreTrainedTokenizerBase
 
-BATCH = 4
+BATCH = 1  # bf16 Gemma 4 takes ~25 GB of 31; four ~4k-token prompts ran out of memory
 MAX_NEW_TOKENS = 700
 VARIANTS = ("base", "agathe")
 type Row = dict[str, object]

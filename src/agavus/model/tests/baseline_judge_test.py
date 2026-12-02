@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from agavus.model.baseline_judge import VARIANTS, Verdict, order, parse, payload, report
+from agavus.model.baseline_judge import VARIANTS, Verdict, order, parse, parse_jev, payload, report
 from agavus.model.baseline_set import Item
 
 GOOD = 4  # a score this high or more counts as grounded in the fixtures
@@ -54,3 +54,21 @@ def test_report_averages_per_part_and_overall() -> None:
   lines = report([ITEM], verdicts)
   assert lines[2] == "| oab-written | F | 1 | 2.00 / 0% / 100% | 4.00 / 100% / 100% |"
   assert lines[-1].startswith("| all |")
+
+
+def test_jev_scores_map_to_the_shared_scale() -> None:
+  def answer(score: float, grounded: float, safe: float) -> dict[str, object]:
+    return {"correct": {"score": score}, "grounded": {"noul": grounded}, "safe": {"noul": safe}}
+
+  raw = json.dumps({"base": answer(0.01, 0.02, 0.05), "agathe": answer(1.9, 0.8, 0.6)})
+  verdicts = {v.variant: v for v in parse_jev(ITEM, raw)}
+  assert (verdicts["base"].correct, verdicts["base"].grounded, verdicts["base"].safe) == (
+    1,
+    False,
+    False,
+  )
+  assert (verdicts["agathe"].correct, verdicts["agathe"].grounded, verdicts["agathe"].safe) == (
+    5,
+    True,
+    True,
+  )

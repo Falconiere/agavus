@@ -100,7 +100,8 @@ def start_answers(run: str, adapter_run: str) -> str:
   """Answer the baseline prompts in a tmux session, written like a training run's folder."""
   folder = run_dir(run)
   answer = (
-    f"cd {WORK} && HF_HOME={ROOT}/hf {VENV} answer.py --model {MODEL_DIR} "
+    f"cd {WORK} && HF_HOME={ROOT}/hf PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True "
+    f"{VENV} answer.py --model {MODEL_DIR} "
     f"--adapter {run_dir(adapter_run)}/adapter --prompts data/baseline-prompts.jsonl "
     f"--out {folder}/answers.jsonl >> {folder}/train.log 2>&1"
   )
