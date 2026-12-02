@@ -22,6 +22,9 @@ from agavus.gpu.state import Tracker, training_from
 NAME = "agavus-fluency"
 SSH_KEY_NAME = "gpu-macmini"
 DISK = "agavus-training"
+# Never train in these countries (owner, 2026-12-02): machines labeled "North America" were in
+# China, copied the disk at about 1 MB/s and could not reach Hugging Face.
+BANNED_COUNTRIES = frozenset({"CN"})
 POLL_SECONDS = 15
 TRAIN_POLL_SECONDS = 5  # the live log and progress refresh while training
 COST_EVERY = 60  # training polls between provider cost checks (about 5 min)
@@ -129,10 +132,27 @@ def _machine(ctx: Context) -> Machine:
   return ctx.machine
 
 
+def location(raw: str) -> tuple[str, str]:
+  """(country code, readable place) from an ipinfo.io reply; unknown when it is unreadable."""
+  try:
+    info = json.loads(raw)
+  except ValueError:
+    return "?", "unknown location"
+  if not isinstance(info, dict):
+    return "?", "unknown location"
+  country = str(info.get("country") or "?")
+  return country, ", ".join(str(info[k]) for k in ("city", "country", "org") if info.get(k))
+
+
 def _connect(ctx: Context) -> Outcome:
   machine = _machine(ctx)
   ctx.box = box_at(machine.host, machine.port, machine.user)
   ctx.box.run("mkdir -p /workspace/local && touch /workspace/local/session.log")
+  country, place = location(ctx.box.run("curl -s --max-time 10 https://ipinfo.io/json || true"))
+  ctx.tracker.note(f"Machine is in {place}")
+  if country in BANNED_COUNTRIES:
+    provider.delete(machine.instance_id)  # the owner banned these places (2026-12-02)
+    raise StageError(f"the machine is in {place}, a banned location; it was deleted")
 
   def disk() -> str | None:
     state = ctx.remote().run(f"cat {remote.DISK_STATE} 2>/dev/null || echo missing").strip()

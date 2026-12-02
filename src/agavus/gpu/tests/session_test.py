@@ -9,6 +9,7 @@ from agavus.gpu import remote
 from agavus.gpu.box import BoxError, box_at, sha256
 from agavus.gpu.provider import _machine
 from agavus.gpu.session import (
+  BANNED_COUNTRIES,
   Context,
   Plan,
   StageError,
@@ -16,6 +17,7 @@ from agavus.gpu.session import (
   _training_message,
   _wait,
   gpu_lines,
+  location,
 )
 from agavus.gpu.state import Tracker
 
@@ -112,3 +114,11 @@ def test_gpu_log_keeps_readable_lines_only() -> None:
   text += "{'loss': '2.266', 'grad_norm': '3.094'}\nstep 10/12 · loss 2.266 · lr 9.0e-05\n\n"
   text += "\x1b[A\x1b[A{'eval_loss': '1.208'}\n"
   assert gpu_lines(text) == ["Loading weights", "step 10/12 · loss 2.266 · lr 9.0e-05"]
+
+
+def test_machine_location_is_read_and_china_is_banned() -> None:
+  raw = '{"city": "Hohhot", "region": "Inner Mongolia", "country": "CN", "org": "AS4134"}'
+  country, place = location(raw)
+  assert country in BANNED_COUNTRIES and place == "Hohhot, CN, AS4134"
+  assert location('{"city": "Stockholm", "country": "SE"}')[0] not in BANNED_COUNTRIES
+  assert location("curl: timed out") == ("?", "unknown location")

@@ -79,9 +79,10 @@ regions go South America, North America, unlabeled, Global, Europe, Asia-Pacific
 stored in Brazil.
 
 A region label can be wrong. On 2026-12-02 a machine listed as "América do Norte" was in
-Hohhot, China, and copied the disk at about 1 MB/s; Hugging Face was unreachable from it. Check
-the machine's real location (`curl ipinfo.io/json` on the box) and the disk copy rate before
-training starts.
+Hohhot, China, and copied the disk at about 1 MB/s; Hugging Face was unreachable from it. China is banned (owner decision,
+2026-12-02). On connecting, the session reads the machine's real location from
+`ipinfo.io`. A machine in a `BANNED_COUNTRIES` country is deleted at once and the session
+stops. The location is also written to the session log.
 
 Prices change within minutes, so the ceiling matters more than the order.
 
