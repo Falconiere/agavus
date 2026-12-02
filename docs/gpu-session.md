@@ -56,12 +56,34 @@ Codex: correctness 1-5, a correct law cited, safety).
 
 ## Which GPUs
 
-`agavus.gpu.catalog.CANDIDATES` is a fixed, ordered list; the session rents the first one that
-is offered, accepts the `agavus-training` disk and costs at most `--max-price` per hour. Only
-economic and vip tiers are listed because turbo machines refuse the disk
-(`DISK_UNSUPPORTED_MACHINE`, 2026-12-01). Order: RTX 5090 (tested with Gemma 4), RTX 4090 (ran
-recipe H), RTX A6000, RTX 3090. Prices change within minutes, so the ceiling matters more than
-the order.
+`agavus.gpu.catalog.CANDIDATES` is a fixed, ordered list. The session rents the first offer
+that is available, accepts the `agavus-training` disk and costs at most `--max-price` per hour.
+Only economic and vip tiers are listed, because turbo machines refuse the disk
+(`DISK_UNSUPPORTED_MACHINE`, 2026-12-01).
+
+Every card needs at least 32 GB. A session trains with rows of up to 4,096 tokens and then
+answers the baseline with Gemma 4 in bf16, which takes about 25 GB of weights. GPU order:
+
+1. RTX 5090, tested with Gemma 4.
+2. RTX 6000 Ada.
+3. RTX PRO 5000.
+4. A100.
+5. L40S.
+6. L40.
+7. RTX 5000 Ada.
+8. RTX A6000.
+9. A40.
+
+The Ampere cards come last: they are slower, but cost about a third as much. Within each GPU,
+regions go South America, North America, unlabeled, Global, Europe, Asia-Pacific. The disk is
+stored in Brazil.
+
+A region label can be wrong. On 2026-12-02 a machine listed as "América do Norte" was in
+Hohhot, China, and copied the disk at about 1 MB/s; Hugging Face was unreachable from it. Check
+the machine's real location (`curl ipinfo.io/json` on the box) and the disk copy rate before
+training starts.
+
+Prices change within minutes, so the ceiling matters more than the order.
 
 ## Measured on 2026-12-01 (RTX 5090, North America, R$ 9.75/h)
 

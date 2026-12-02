@@ -2,33 +2,37 @@
 
 from dataclasses import dataclass
 
-# Ordered by preference; the session rents the first one that is offered right now.
-# Requirements for Agathe (Gemma 4 12B, 4-bit QLoRA rank 32, 2,048-token rows): at least 24 GB
-# of GPU memory (measured peak 13.5 GB on 2026-12-01), the `agavus-training` disk (economic and
-# vip tiers only; turbo machines refuse it with DISK_UNSUPPORTED_MACHINE) and host RAM for the
-# model shards. South and North America first: the macmini's uploads are faster there.
-CANDIDATES: tuple[str, ...] = (
-  # RTX 5090 32 GB: smoke-tested with Gemma 4 on 2026-12-01 (about 4.7 s per step).
-  "economic_RTX_5090@NA",
-  "economic_RTX_5090",
-  "economic_RTX_5090@GL",
-  "economic_RTX_5090@AP",
-  "vip_NVIDIA-GeForce-RTX-5090",
-  # RTX 4090 24 GB: ran recipe H (Gemma 3 12B, the same QLoRA recipe) in 1 h 52 min.
-  "economic_RTX_4090@SA",
-  "economic_RTX_4090@NA",
-  "economic_RTX_4090",
-  "economic_RTX_4090@AP",
-  "economic_RTX_4090@EU",
-  "vip_NVIDIA-GeForce-RTX-4090",
-  # RTX A6000 48 GB: older and slower, but plenty of memory.
-  "economic_RTX_A6000@NA",
-  "economic_RTX_A6000",
-  # RTX 3090 24 GB: the slowest that fits, roughly twice the 4090's time.
-  "economic_RTX_3090@SA",
-  "economic_RTX_3090",
-  "economic_RTX_3090@NA",
-  "economic_RTX_3090@EU",
+# GPUs that fit Agathe, fastest first. A session trains (4-bit QLoRA rank 32, rows up to 4,096
+# tokens; peak 13.5 GB at 2,048) and then answers the baseline with Gemma 4 12B in bf16 (about
+# 25 GB of weights), so every card needs at least 32 GB. Only economic and vip tiers take the
+# `agavus-training` disk (turbo refuses it with DISK_UNSUPPORTED_MACHINE).
+GPUS: tuple[str, ...] = (
+  "RTX_5090",  # 32 GB; smoke-tested with Gemma 4 on 2026-12-01 (about 4.7 s per step)
+  "RTX_6000Ada",  # 48 GB, Ada
+  "RTX_PRO_5000",  # 48 GB, Blackwell
+  "A100_SXM4",  # 40/80 GB, strong bf16
+  "A100_PCIE",
+  "L40S",  # 48 GB, Ada
+  "L40",
+  "RTX_5000Ada",  # 32 GB, Ada
+  "RTX_A6000",  # 48 GB, Ampere: slower, about a third of the price
+  "A40",  # 48 GB, Ampere
+)
+# Region labels first in the order the disk (stored in Brazil) and the Mac reach fastest. A label
+# can be wrong (an "América do Norte" machine was in China on 2026-12-02), so the session still
+# checks where a machine really is before using it.
+REGIONS: tuple[str, ...] = ("@SA", "@NA", "", "@GL", "@EU", "@AP")
+VIP: dict[str, str] = {
+  "RTX_5090": "vip_NVIDIA-GeForce-RTX-5090",
+  "L40S": "vip_NVIDIA-L40S",
+  "RTX_A6000": "vip_NVIDIA-RTX-A6000",
+  "A40": "vip_NVIDIA-A40",
+}
+CANDIDATES: tuple[str, ...] = tuple(
+  key
+  for gpu in GPUS
+  for key in (*(f"economic_{gpu}{region}" for region in REGIONS), VIP.get(gpu, ""))
+  if key
 )
 
 
