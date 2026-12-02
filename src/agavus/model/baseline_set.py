@@ -31,6 +31,7 @@ from agavus.corpus.storage import CorpusStorage
 from agavus.model.chat_search import ChatSearch
 from agavus.model.law_search import Hit
 from agavus.model.sft_context import with_context
+from agavus.retrieve import research
 from agavus.retrieve.encoder import load_encoder
 
 VERSION = "baseline-v1"
@@ -149,8 +150,7 @@ def build(data: Path) -> list[Item]:
   if situations.exists():
     with situations.open(encoding="utf-8") as stream:
       items += case_exam(json.loads(line) for line in stream)
-  path = (data / "store/agathe.db").resolve()
-  with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as db:
+  with closing(research.read_store(data)) as db:
     items += dialogues(db)
   return [
     item for item in items if not any(contains_personal_data(text) for _, text in item.messages)
@@ -182,13 +182,17 @@ def prompts(items: Iterable[Item], hits: Callable[[str], Sequence[Hit]]) -> list
   return rows
 
 
+def chat_hits(data: Path) -> Callable[[str], Sequence[Hit]]:
+  """The law excerpts the chat shows for a question."""
+  return ChatSearch(data, data / "store/agathe.db", CorpusStorage(data), load_encoder(data)).hits
+
+
 def main() -> int:
   data = load_settings().data_dir
   items = build(data)
   write(items, data / TARGET)
-  finder = ChatSearch(data, data / "store/agathe.db", CorpusStorage(data), load_encoder(data))
   with (data / PROMPTS).open("w", encoding="utf-8") as out:
-    for row in prompts(items, finder.hits):
+    for row in prompts(items, chat_hits(data)):
       out.write(json.dumps(row, ensure_ascii=False) + "\n")
   counts: dict[tuple[str, str], int] = {}
   for item in items:

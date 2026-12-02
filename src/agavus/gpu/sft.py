@@ -141,7 +141,7 @@ def options() -> argparse.Namespace:
   parser.add_argument("--steps", type=int, default=0, help=">0 overrides epochs (smoke test)")
   parser.add_argument("--lr", type=float, default=1e-4)
   parser.add_argument("--rank", type=int, default=32)
-  parser.add_argument("--seq", type=int, default=2048)
+  parser.add_argument("--seq", type=int, default=4096)  # v2 legal rows reach ~3.7k tokens
   parser.add_argument("--eval-every", type=int, default=100)
   parser.add_argument("--init-adapter", type=Path, help="continue from this LoRA adapter")
   return parser.parse_args()
@@ -165,9 +165,9 @@ def config(args: argparse.Namespace) -> SFTConfig:
     learning_rate=args.lr,
     lr_scheduler_type="cosine",
     warmup_steps=10,
-    per_device_train_batch_size=2,
-    per_device_eval_batch_size=2,
-    gradient_accumulation_steps=4,
+    per_device_train_batch_size=1,  # one 4k-token row fits where two 2k ones did
+    per_device_eval_batch_size=1,
+    gradient_accumulation_steps=8,
     activation_checkpointing=True,
     bf16=True,
     max_length=args.seq,

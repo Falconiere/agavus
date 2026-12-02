@@ -256,6 +256,20 @@ Law questions (exams 44+) with FGV's commented answers, case questions only from
 `exam` split, and one accepted pool dialogue in ten (`held_out_dialogue`). **Every training
 export must drop the dialogues `held_out_dialogue` selects.**
 
+Training set v2 (`agavus.model.train_set`, 2026-12-02) follows that rule. Epoch 1 trained on
+general Portuguese only and cited laws less often than base Gemma 4. v2 holds:
+- the accepted pool dialogues, each with the chat's law excerpts in the user turn before the
+  cited answer;
+- the everyday dialogues;
+- the verified OAB dialogues;
+- one general Portuguese row per three legal rows.
+
+A legal dialogue is kept only when one of its answers quotes the provenance article and ends
+with a `Fonte: <law>, art. N` line naming that article. When search misses the article, it is
+placed among the excerpts. Legal rows reach about 3.7k Gemma tokens, so the GPU recipe trains
+at sequence length 4096 with batch 1. Gradient accumulation of 8 keeps the effective batch at 8.
+The owner's case situations join once a teacher has answered them under the same rule.
+
 Bar exams from the 43rd (2025) onwards are evaluation only: they never reach training or the
 research index, because OAB is the standard Portuguese legal benchmark and Agathe must be
 measurable on exams it has not seen. `python -m agavus.model.oab_cli index` embeds the training side
