@@ -118,6 +118,29 @@ modeling fix, never threshold weakening.
 OOD gold items now correctly **rejected** (2), ambiguous honestly deferred
 (2), 6 accepted all correct. Founding query answered with citation.
 
+## Qwen3-Embedding against e5 on LanceDB (2026-12-02, retrieval-v1 + fresh)
+
+Same authored questions (dev 40, hidden 40, fresh 36 with a reference; hidden and dev were
+opened before, fresh is the cleanest). Cells are first / top-5 / MRR. A hit on the Planalto copy
+of the same article counts. "Curated" is the 1,875-passage domain statute set; "all" adds the
+full Planalto store (128,248 statute rows).
+
+| Index | Search | Dev | Hidden | Fresh | s/question (Mac) |
+| --- | --- | --- | --- | --- | --- |
+| e5, curated | hybrid | 16/27/0.51 | 23/30/0.63 | 28/34/0.82 | 0.01 |
+| e5, curated | meaning | 25/27/0.65 | 23/28/0.64 | 25/30/0.76 | 0.01 |
+| Qwen3, curated | hybrid | 15/30/0.52 | 21/31/0.62 | 25/30/0.76 | 0.33 |
+| Qwen3, curated | meaning | 25/30/0.67 | 20/31/0.62 | 27/30/0.79 | 0.31 |
+| Qwen3, all | hybrid | 12/26/0.45 | 16/26/0.50 | 21/30/0.68 | 0.32 |
+| Qwen3, all | meaning | 20/28/0.57 | 18/27/0.54 | 26/30/0.77 | 0.31 |
+
+On the same articles Qwen3 and e5 are within noise (differences of 1 to 3 questions in 40),
+and Qwen3 is about 30 times slower per query on the Mac. Searching every federal article by
+default costs first hits (dev 25 to 20) because unrelated laws compete. BM25 fusion again lowers
+first hits on dev (25 to 16 for e5). The full Planalto store misses core domain law (one Maria da
+Penha article, no Civil Code family book), so the curated statutes must stay in every index.
+Court decisions and owner documents have no gold set yet; Qwen3's gain there is unmeasured.
+
 ## Retrieval by meaning (2026-11-25, retrieval-v1)
 
 80 authored questions (40 dev, 40 hidden; not reviewed by a lawyer), on the

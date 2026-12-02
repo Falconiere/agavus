@@ -1,8 +1,9 @@
 """Re-embed the research index from its sources with the configured encoder (Qwen3 or e5).
 
-  current        passages already indexed under e5 (case, OAB, owner PDFs, publications…),
-                 rebuilt whole from their fragments and embedded again; curated statute rows are
-                 skipped because `statutes` covers every federal article
+  current        passages already indexed under e5 (case, OAB, owner PDFs, publications and
+                 the curated statutes), rebuilt whole from their fragments and embedded again;
+                 the curated statutes stay because the Planalto store misses core family and
+                 Maria da Penha articles
   statutes       all Planalto articles in the unified store (`articles` table)
   export-court   every anonymized DJEN decision (residual contacts blanked) -> JSONL for the GPU
   export-statutes  every distinct Planalto article -> JSONL for the GPU
@@ -70,7 +71,6 @@ def current(data: Path) -> Iterator[Passage]:
   table = lancedb.connect(str(data / research.FOLDER)).open_table(E5_TABLE)
   rows = (
     table.search()
-    .where("kind != 'statute'")
     .select(["kind", "root", "origin", "credit", "text", "labels"])
     .limit(10_000_000)
     .to_list()
