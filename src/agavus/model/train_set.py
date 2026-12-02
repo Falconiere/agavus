@@ -9,9 +9,11 @@ Epoch 1 trained on general Portuguese only and lost law citations against base G
   the source article placed among them when the search misses it;
 - accepted everyday dialogues, as they are;
 - the verified OAB objective-question dialogues (training-side exams only);
+- teacher answers to the owner's case questions of the `train` split, which apply the law to
+  the facts (`python -m agavus.model.case answers`; v2 only quoted, docs/evals.md);
 - one general Portuguese conversation per `GENERAL_EVERY` legal ones, so fluency holds.
 
-  python -m agavus.model.train_set   # writes <data_dir>/lab/sft/v2/train.jsonl and manifest.json
+  python -m agavus.model.train_set   # writes <data_dir>/lab/sft/v2.1/train.jsonl and manifest.json
 """
 
 import hashlib
@@ -32,9 +34,10 @@ from agavus.model.law_search import Hit
 from agavus.model.sft_context import with_context
 from agavus.retrieve import research
 
-TARGET = Path("lab/sft/v2")
+TARGET = Path("lab/sft/v2.1")
 GENERAL = Path("phase1/data/sft_general_slice_clean.jsonl")  # under AGAVUS_FLUENCY_DIR
 OAB = Path("lab/text/oab/oab-dialogues.jsonl")
+CASE = Path("lab/case/answers.jsonl")
 GENERAL_EVERY = 3  # one general conversation per three legal ones
 SEED = 2
 SOURCE = re.compile(r"\n\nFonte: (?P<name>.+), art\. (?P<number>[\d.]+[º°]?(?:-[A-Z])?)\.?\s*$")
@@ -132,10 +135,10 @@ def mix(legal: list[Messages], general: Sequence[Messages], seed: int) -> list[M
 def build(data: Path, general: Path, hits: Hits) -> tuple[list[Messages], Counter[str]]:
   with closing(research.read_store(data)) as db:
     legal, counts = dialogues(db, hits, SEED)
-  oab = _messages(data / OAB)
-  counts["oab"] = len(oab)
-  rows = mix([*legal, *oab], _messages(general), SEED)
-  counts["general"] = len(rows) - len(legal) - len(oab)
+  oab, case = _messages(data / OAB), _messages(data / CASE)
+  counts["oab"], counts["case"] = len(oab), len(case)
+  rows = mix([*legal, *oab, *case], _messages(general), SEED)
+  counts["general"] = len(rows) - len(legal) - len(oab) - len(case)
   return rows, counts
 
 

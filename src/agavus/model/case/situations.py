@@ -123,6 +123,27 @@ def json_object(raw: str) -> dict[str, object]:
   return data
 
 
+def ask(
+  call: Call, who: str, system: str, payload: str, schema: dict[str, object]
+) -> tuple[str, dict[str, object]]:
+  """One teacher call with that teacher's model: (served model, its JSON answer)."""
+  model, raw = call(who, system, payload, schema, TEACHERS[who])
+  return model, json_object(raw)
+
+
+def reviewed(
+  record: dict[str, object],
+  call: Call,
+  who: str,
+  prompt: tuple[str, str],
+  schema: dict[str, object],
+) -> dict[str, object]:
+  """A reviewer's verdict on (system, payload), noted in `record` with the reviewing model."""
+  model, review = ask(call, who, *prompt, schema)
+  record.update(reviewer=model, review=review)
+  return review
+
+
 def valid(situation: object, redactor: Redactor) -> bool:
   """Shape is right and nothing generated leaks a name or identifier."""
   if not isinstance(situation, dict):

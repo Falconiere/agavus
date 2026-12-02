@@ -269,7 +269,13 @@ A legal dialogue is kept only when one of its answers quotes the provenance arti
 with a `Fonte: <law>, art. N` line naming that article. When search misses the article, it is
 placed among the excerpts. Legal rows reach about 3.7k Gemma tokens, so the GPU recipe trains
 at sequence length 4096 with batch 1. Gradient accumulation of 8 keeps the effective batch at 8.
-The owner's case situations join once a teacher has answered them under the same rule.
+Training set v2.1 (`lab/sft/v2.1`) adds the owner's case questions from the `train` split.
+v2 learned to quote one article and stop, and lost the baseline's case questions
+(docs/evals.md). `python -m agavus.model.case answers --limit N` has Qwen or Muse answer each
+question from the chat's excerpts: what the law provides, how it applies to the facts, and a
+`Fonte:` line listing the cited articles. The other model must find the answer correct,
+grounded, applied to the facts and safe. Neither model is a baseline judge. Kept answers go
+to `lab/case/answers.jsonl`, which `train_set` mixes in with the legal rows.
 
 Bar exams from the 43rd (2025) onwards are evaluation only: they never reach training or the
 research index, because OAB is the standard Portuguese legal benchmark and Agathe must be

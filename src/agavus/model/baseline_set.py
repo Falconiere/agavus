@@ -108,12 +108,12 @@ def oab_written(pages: Iterable[dict[str, object]]) -> list[Item]:
   return items
 
 
-def case_exam(rows: Iterable[dict[str, object]]) -> list[Item]:
-  """Every question of every accepted case situation from the exam split."""
+def case_exam(rows: Iterable[dict[str, object]], split: str = "exam") -> list[Item]:
+  """Every question of every accepted case situation from one split (the exam by default)."""
   items: list[Item] = []
   situations: Counter[str] = Counter()  # one chunk can yield several situations
   for row in rows:
-    if row.get("split") != "exam":
+    if row.get("split") != split:
       continue
     chunk = str(row["chunk"])
     situation = situations[chunk]

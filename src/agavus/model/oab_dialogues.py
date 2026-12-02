@@ -12,7 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from agavus.model.cache_pool import Pool, run_cached
-from agavus.model.case.situations import TEACHERS, Call, json_object
+from agavus.model.case.situations import TEACHERS, Call, ask, reviewed
 from agavus.model.oab import LETTERS, Question
 
 WORKERS = 4
@@ -75,8 +75,7 @@ def process(
   payload = json.dumps(
     {"questao": question.prompt(), "trechos_de_lei": context}, ensure_ascii=False
   )
-  model, raw = call(teacher, ANSWER, payload, answer_schema(), TEACHERS[teacher])
-  answer = json_object(raw)
+  model, answer = ask(call, teacher, ANSWER, payload, answer_schema())
   record: dict[str, object] = {
     "id": question.id,
     "area": question.area,
@@ -95,9 +94,7 @@ def process(
     },
     ensure_ascii=False,
   )
-  reviewed_by, verdict = call(reviewer, REVIEW, check, review_schema(), TEACHERS[reviewer])
-  review = json_object(verdict)
-  record.update(reviewer=reviewed_by, review=review)
+  review = reviewed(record, call, reviewer, (REVIEW, check), review_schema())
   if review.get("correta") is True and review.get("fundamentada") is True:
     record["dialogue"] = dialogue(question, str(answer.get("explicacao", "")))
   return record

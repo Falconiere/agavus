@@ -1,4 +1,5 @@
-"""`uv run python -m agavus.model.case prepare` — redact the owner's case for exam and dialogues.
+"""`uv run python -m agavus.model.case prepare|detect|situations|answers|index` — the owner's case,
+redacted, for exam and training.
 
 Everything is written under `<data_dir>/lab/case/` (gitignored); nothing is sent anywhere.
 """
@@ -11,7 +12,8 @@ from dataclasses import asdict
 from pathlib import Path
 
 from agavus.config.settings import load_settings
-from agavus.model.case import names, redact, roles, situations, sources
+from agavus.model.baseline_set import case_exam, chat_hits
+from agavus.model.case import answers, names, redact, roles, situations, sources
 from agavus.model.dialogues.review_batch import call
 from agavus.retrieve import research
 
@@ -76,6 +78,21 @@ def generate(out: Path, limit: int, only: str | None = None) -> int:
   return 0
 
 
+def answer(data: Path, out: Path, limit: int) -> int:
+  """Teacher answers to the first `limit` training-side case questions (cached)."""
+  with (out / "situations.jsonl").open(encoding="utf-8") as stream:
+    items = case_exam((json.loads(line) for line in stream), "train")[:limit]
+
+  def report(progress: str) -> None:
+    print(f"\rcase answers: {progress}", end="", flush=True)
+
+  kept = answers.run(items, out / "answers", call, chat_hits(data), report)
+  target = out / "answers.jsonl"
+  target.write_text("".join(json.dumps(d, ensure_ascii=False) + "\n" for d in kept), "utf-8")
+  print(f"\nKept {len(kept)} of {len(items)} answered questions -> {target}")
+  return 0
+
+
 CREDIT = "Processo privado do proprietário, redigido (nomes e identificadores substituídos)"
 
 
@@ -100,10 +117,12 @@ def index(data: Path, out: Path) -> int:
 
 def main(argv: Sequence[str] | None = None) -> int:
   parser = argparse.ArgumentParser(prog="python -m agavus.model.case", description=__doc__)
-  parser.add_argument("command", choices=["prepare", "detect", "situations", "index"])
+  parser.add_argument("command", choices=["prepare", "detect", "situations", "answers", "index"])
   parser.add_argument("--url", default="http://127.0.0.1:8085/v1", help="local model server")
   parser.add_argument("--model", default="", help="model id served there (detect)")
-  parser.add_argument("--limit", type=int, default=30, help="chunks to process (situations)")
+  parser.add_argument(
+    "--limit", type=int, default=30, help="chunks (situations) or questions (answers)"
+  )
   parser.add_argument("--split", choices=["exam", "train"], help="only this split (situations)")
   args = parser.parse_args(argv)
   settings = load_settings()
@@ -115,6 +134,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     return detect(out, args.url, args.model)
   if args.command == "situations":
     return generate(out, args.limit, args.split)
+  if args.command == "answers":
+    return answer(settings.data_dir, out, args.limit)
   if args.command == "index":
     return index(settings.data_dir, out)
   return prepare(settings.case_dir, out)
