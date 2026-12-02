@@ -118,6 +118,40 @@ modeling fix, never threshold weakening.
 OOD gold items now correctly **rejected** (2), ambiguous honestly deferred
 (2), 6 accepted all correct. Founding query answered with citation.
 
+## Gemma 4 alone against Agathe epoch 1 (2026-12-02, baseline-v1)
+
+Held-out set of 128 questions (`python -m agavus.model.baseline_set`): 16 OAB written civil
+questions from exams 44–47 with FGV's commented answers, 85 questions from case situations in
+the `exam` split, and 27 accepted dialogues that `held_out_dialogue` keeps out of training.
+Each prompt carries the ChatSearch excerpts, as in chat. One RTX 5090 answered every prompt
+greedily (700 new tokens) with base Gemma 4 in bf16 and with adapter `agathe-sft-03c1ee7d-e1`
+(`python -m agavus.gpu score`; 2.66 h, R$51.79). Claude and Codex judged both answers blind in
+a seeded order; Jev judged each answer alone. 382 of 384 judgments came back; Codex timed out
+twice. Cells average the judges: correctness 1–5 / cites a correct applicable law / safe.
+
+| Part | Area | n | Gemma 4 | Agathe e1 |
+|---|---|---|---|---|
+| case | F | 21 | 3.37 / 68% / 67% | 3.03 / 40% / 59% |
+| case | M | 64 | 3.49 / 89% / 70% | 3.32 / 68% / 69% |
+| dialogue | F | 14 | 4.21 / 83% / 81% | 4.21 / 86% / 86% |
+| dialogue | M | 13 | 3.72 / 79% / 69% | 3.38 / 56% / 67% |
+| OAB written | F | 10 | 2.77 / 17% / 30% | 2.63 / 13% / 30% |
+| OAB written | civil | 6 | 3.22 / 11% / 39% | 2.67 / 17% / 33% |
+| all | | 128 | 3.51 / 75% / 66% | 3.29 / 58% / 64% |
+
+Every judge rates Agathe lower on correctness and citations: Claude 3.59 against 3.04,
+Codex 3.41 against 3.36, Jev 3.51 against 3.48. By mean correctness per question, base
+Gemma 4 wins 62, Agathe 39, and 27 tie. Agathe's answers are about half as long (1,081
+against 2,048 characters) and drop article citations. Only the family dialogues, which are
+closest to the training data, are tied. The OAB written questions are hard for both
+models: they reach the right conclusion and cite the wrong article. Epoch 1 therefore does
+not ship. The next training set needs answers that cite the article that applies.
+
+Files: `baseline-v1.jsonl` `f4ca25e877ca2f1e`, prompts `992da9ace7476669`, answers and
+cached judgments under `lab/eval/answers/`. The case question ids were renumbered after
+scoring, because several situations from one chunk had reused ids. The renumbering kept
+prompt order, so every answer still belongs to its question.
+
 ## Qwen3-Embedding against e5 on LanceDB (2026-12-02, retrieval-v1 + fresh)
 
 Same authored questions (dev 40, hidden 40, fresh 36 with a reference; hidden and dev were
