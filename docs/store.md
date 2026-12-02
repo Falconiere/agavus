@@ -87,8 +87,9 @@ All run after a SQL prefilter on the allowed kinds and label. Every row keeps it
 credit, verbatim text, labels and vector; a changed source text raises a conflict.
 `python -m agavus.retrieve.reindex current|statutes|dialogues|export-court|export-statutes|box-embed|import-box`
 rebuilds the index from its sources (`dialogues` mirrors the dialogue pool's accepted legal
-dialogues as `example` passages labelled `fonte:dialogue-pool`, removing revoked ones; rerun
-it after a collection round) (court decisions and statutes can be embedded on a rented GPU
+dialogues as `example` passages labelled `fonte:dialogue-pool`, removing revoked ones; the
+lab collection job `data/lab/dialogue-collection/collect.py` runs it at start, after every
+reviewed batch and at completion) (court decisions and statutes can be embedded on a rented GPU
 through `box-embed` and merged back with `import-box`). Embedding is always a local model: nothing is
 sent to an embedding API.
 
