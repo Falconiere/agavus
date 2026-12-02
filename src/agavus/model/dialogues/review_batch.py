@@ -1,5 +1,6 @@
 """Tool-free, cacheable multi-judge scoring for screened dialogue batches."""
 
+import getpass
 import hashlib
 import json
 import shutil
@@ -292,6 +293,17 @@ def cache_key(rows: list[dict[str, object]], judges: tuple[str, ...]) -> str:
   return hashlib.sha256(payload.encode()).hexdigest()
 
 
+def _cli_env() -> dict[str, str]:
+  """The minimal environment the reviewer CLIs get. USER is kept because the Claude CLI picks
+  its macOS keychain login by user; without it, it reads an older, expired one (2026-12-02)."""
+  return {
+    "HOME": str(Path.home()),
+    "PATH": pathsep.join(get_exec_path()),
+    "TMPDIR": gettempdir(),
+    "USER": getpass.getuser(),
+  }
+
+
 def call(
   judge: str,
   system: str,
@@ -314,7 +326,7 @@ def call(
       text=True,
       capture_output=True,
       cwd=folder,
-      env={"HOME": str(Path.home()), "PATH": pathsep.join(get_exec_path()), "TMPDIR": gettempdir()},
+      env=_cli_env(),
       timeout=500,
       check=True,
     )
