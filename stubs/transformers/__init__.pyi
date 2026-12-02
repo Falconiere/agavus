@@ -26,6 +26,12 @@ class AutoModel:
     cache_dir: Path | None = None,
   ) -> PreTrainedModel: ...
 
+class AutoModelForCausalLM:
+  @classmethod
+  def from_pretrained(
+    cls, pretrained_model_name_or_path: str, *, dtype: object = None, device_map: str | None = None
+  ) -> PreTrainedModel: ...
+
 class BertConfig(PretrainedConfig):
   def __init__(
     self,
@@ -50,6 +56,15 @@ class BatchEncoding(dict[str, Tensor]):
 class PreTrainedTokenizerBase:
   backend_tokenizer: Tokenizer
   def save_pretrained(self, save_directory: str) -> tuple[str, ...]: ...
+  # Baseline answers on the rented GPU (src/agavus/gpu/answer.py).
+  def apply_chat_template(
+    self,
+    conversation: list[dict[str, str]],
+    *,
+    tokenize: bool = True,
+    add_generation_prompt: bool = False,
+  ) -> str: ...
+  def decode(self, token_ids: Tensor, *, skip_special_tokens: bool = False) -> str: ...
   def __call__(
     self,
     text: list[str],

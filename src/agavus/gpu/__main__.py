@@ -1,4 +1,7 @@
-"""`uv run python -m agavus.gpu train …` — run or resume one Agathe training session."""
+"""`uv run python -m agavus.gpu train|score …` — run or resume one Agathe GPU session.
+
+`score` answers the baseline test set with Gemma 4 alone and with a trained adapter.
+"""
 
 import argparse
 import sys
@@ -6,9 +9,11 @@ from pathlib import Path
 
 from agavus.config.settings import load_settings
 from agavus.gpu import tmux
-from agavus.gpu.session import Plan, run
+from agavus.gpu.session import Plan, run, score
 
 DATA = Path("phase1/data/sft_general_slice_clean.jsonl")
+PROMPTS = Path("lab/eval/baseline-v1-prompts.jsonl")
+EPOCH_ONE = "agathe-sft-03c1ee7d-e1"  # the first full epoch (2026-12-01)
 ROOT = Path(__file__).resolve().parents[3]
 
 
@@ -32,6 +37,14 @@ def _parser() -> argparse.ArgumentParser:
   train.add_argument(
     tmux.HERE, action="store_true", help="run in this terminal instead of the tmux session"
   )
+  scoring = commands.add_parser("score", help="answer the baseline test set on a rented GPU")
+  scoring.add_argument("--run", default=EPOCH_ONE, help="finished run whose adapter answers")
+  scoring.add_argument("--prompts", type=Path, help=f"default: <data_dir>/{PROMPTS}")
+  for option in ("--max-price", "--disk-timeout"):
+    scoring.add_argument(option, type=float, default=12.0 if option == "--max-price" else 45.0)
+  scoring.add_argument("--approve-create", action="store_true")
+  scoring.add_argument("--delete-when-done", action="store_true")
+  scoring.add_argument(tmux.HERE, action="store_true")
   return parser
 
 
@@ -43,6 +56,16 @@ def main(argv: list[str] | None = None) -> int:
     if started >= 0:
       return started
   settings = load_settings()
+  if args.command == "score":
+    plan = Plan(
+      data=args.prompts or settings.data_dir / PROMPTS,
+      max_price_brl=args.max_price,
+      approve_create=args.approve_create,
+      delete_when_done=args.delete_when_done,
+      disk_timeout_minutes=args.disk_timeout,
+      continue_from=args.run,
+    )
+    return score(plan, settings.data_dir)
   data: Path | None = args.data
   if data is None:
     if settings.fluency_dir is None:

@@ -251,6 +251,11 @@ that changed. Planalto refuses default HTTP clients; the crawler identifies itse
 legislation portal lists decree-laws but accepts only browsers: save its two decree-law listing
 pages under `data/lab/text/planalto/indexes/` with a browser before crawling.
 
+Baseline test set v1 (`agavus.model.baseline_set`, 2026-12-02): held-out OAB written Civil
+Law questions (exams 44+) with FGV's commented answers, case questions only from the case
+`exam` split, and one accepted pool dialogue in ten (`held_out_dialogue`). **Every training
+export must drop the dialogues `held_out_dialogue` selects.**
+
 Bar exams from the 43rd (2025) onwards are evaluation only: they never reach training or the
 research index, because OAB is the standard Portuguese legal benchmark and Agathe must be
 measurable on exams it has not seen. `python -m agavus.model.oab_cli index` embeds the training side

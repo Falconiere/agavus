@@ -145,7 +145,7 @@ def _stage(row: dict[str, object] | None, default: tuple[str, str, str]) -> dict
     "detail": _maybe_text(row.get("detail"), "stage detail"),
     "started_at": _maybe_stamp(row.get("started_at"), "stage started_at"),
     "finished_at": _maybe_stamp(row.get("finished_at"), "stage finished_at"),
-    "help": explanation,
+    "help": _maybe_text(row.get("help"), "stage help") or explanation,
   }
 
 

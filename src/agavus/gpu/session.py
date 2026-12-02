@@ -145,19 +145,25 @@ def _connect(ctx: Context) -> Outcome:
   return "Connected; the training disk is ready", False
 
 
-def _upload(ctx: Context) -> Outcome:
+def _send(ctx: Context, files: tuple[tuple[Path, str], ...]) -> Outcome:
+  """Push each local file whose copy on the machine differs (by SHA-256)."""
   box = ctx.remote()
-  files = (
-    (Path(__file__).with_name("sft.py"), f"{remote.WORK}/sft.py"),
-    (ctx.plan.data, f"{remote.WORK}/data/train.jsonl"),
-  )
   sent = [name for local, name in files if box.sha256(name) != sha256(local)]
   for local, name in files:
     if name in sent:
       box.push(local, name)
-  return (
-    (f"Uploaded {len(sent)} file(s)", False) if sent else ("Script and data already there", True)
+  return (f"Uploaded {len(sent)} file(s)", False) if sent else ("Already on the machine", True)
+
+
+def _upload(ctx: Context) -> Outcome:
+  script = Path(__file__).with_name("sft.py")
+  return _send(
+    ctx, ((script, f"{remote.WORK}/sft.py"), (ctx.plan.data, f"{remote.WORK}/data/train.jsonl"))
   )
+
+
+def _lines(path: Path) -> int:
+  return sum(1 for line in path.read_text(encoding="utf-8").splitlines() if line.strip())
 
 
 def _setup(ctx: Context) -> Outcome:
@@ -210,28 +216,36 @@ def _training_message(training: dict[str, object]) -> str:
   return f"Training: step {step} of {total}{left}"
 
 
-def _train(ctx: Context) -> Outcome:
+def _follow(ctx: Context, start: Callable[[], None], what: str) -> Outcome:
+  """Start the run's job unless it is done or running, then follow it to its DONE marker."""
   run = ctx.tracker.run
   status = _poll_training(ctx, run)
   if status == "done":
-    return "Already trained (DONE marker found)", True
+    return f"Already {what} (DONE marker found)", True
   if status == "stopped":
     if ctx.plan.continue_from:
       try:
         ctx.remote().run(remote.restore_adapter(ctx.plan.continue_from))
       except BoxError as error:
-        raise StageError(f"the starting adapter {ctx.plan.continue_from} is missing") from error
-    ctx.remote().run(remote.start_training(run, ctx.plan.flags()))
+        raise StageError(f"the adapter {ctx.plan.continue_from} is missing") from error
+    start()
   polls = 0
   while (status := _poll_training(ctx, run)) != "done":
     if status == "stopped":
       tail = ctx.remote().run(remote.log_tail(run)).strip().replace("\n", " | ")
-      raise StageError(f"training stopped without finishing; re-run to resume. Log: {tail}")
+      raise StageError(f"the job stopped without finishing; re-run to resume. Log: {tail}")
     polls += 1
     if polls % COST_EVERY == 0:
       _cost(ctx)
     ctx.sleep(TRAIN_POLL_SECONDS)
-  return "Training finished", False
+  return f"{what.capitalize()}", False
+
+
+def _train(ctx: Context) -> Outcome:
+  def start() -> None:
+    ctx.remote().run(remote.start_training(ctx.tracker.run, ctx.plan.flags()))
+
+  return _follow(ctx, start, "trained")
 
 
 def _fetch(ctx: Context) -> Outcome:
@@ -274,28 +288,97 @@ def _finish(ctx: Context) -> Outcome:
   return f"Done. Machine deleted; the training disk keeps the adapter{suffix}", False
 
 
-STEPS: tuple[tuple[str, str, Callable[[Context], Outcome]], ...] = (
-  ("gpu", "Looking for a GPU", _gpu),
-  ("connect", "Connecting", _connect),
-  ("upload", "Checking the script and data on the machine", _upload),
-  ("setup", "Checking the training software", _setup),
+type Step = tuple[str, str, Callable[[Context], Outcome]]
+_RENT: tuple[Step, ...] = (("gpu", "Looking for a GPU", _gpu), ("connect", "Connecting", _connect))
+_PREPARE: tuple[Step, ...] = (
+  ("setup", "Checking the software", _setup),
   ("weights", "Checking the Gemma 4 weights", _weights),
+)
+STEPS: tuple[Step, ...] = (
+  *_RENT,
+  ("upload", "Checking the script and data on the machine", _upload),
+  *_PREPARE,
   ("train", "Starting training", _train),
   ("fetch", "Saving the adapter", _fetch),
   ("finish", "Finishing", _finish),
 )
 _EXPECTED = (ProviderError, BoxError, StageError, subprocess.TimeoutExpired, OSError, ValueError)
+ANSWERS = Path("lab/eval/answers")  # baseline answers, one JSONL per scored adapter
+
+
+def _upload_prompts(ctx: Context) -> Outcome:
+  script = Path(__file__).with_name("answer.py")
+  prompts = (ctx.plan.data, f"{remote.WORK}/data/baseline-prompts.jsonl")
+  return _send(ctx, ((script, f"{remote.WORK}/answer.py"), prompts))
+
+
+def _answer(ctx: Context) -> Outcome:
+  def start() -> None:
+    ctx.remote().run(remote.start_answers(ctx.tracker.run, ctx.plan.continue_from))
+
+  return _follow(ctx, start, "answered every test question")
+
+
+def _download(ctx: Context) -> Outcome:
+  """Copy the answers (text only; the adapter never leaves the machine) to this Mac."""
+  text = ctx.remote().run(f"cat {remote.run_dir(ctx.tracker.run)}/answers.jsonl", timeout=600)
+  rows = sum(1 for line in text.splitlines() if line.strip())
+  expected = 2 * _lines(ctx.plan.data)
+  if rows != expected:
+    raise StageError(f"expected {expected} answers, found {rows}")
+  target = ctx.tracker.data_dir / ANSWERS / f"{ctx.tracker.run}.jsonl"
+  target.parent.mkdir(parents=True, exist_ok=True)
+  target.write_text(text, encoding="utf-8")
+  return f"{rows} answers saved to {ANSWERS / target.name}", False
+
+
+SCORE_STEPS: tuple[Step, ...] = (
+  *_RENT,
+  ("upload", "Sending the answer script and the test questions", _upload_prompts),
+  *_PREPARE,
+  ("train", "Answering the test questions", _answer),
+  ("fetch", "Downloading the answers", _download),
+  STEPS[-1],
+)
+# Dashboard titles and plain explanations where scoring differs from training.
+SCORE_TEXT = {
+  "train": (
+    "Answer the test questions",
+    "Gemma 4 alone and Gemma 4 with Agathe's adapter answer the same held-out questions, "
+    "with the same law excerpts, so their answers can be judged side by side.",
+  ),
+  "fetch": (
+    "Download the answers",
+    "Only the answers come back to this Mac; the trained adapter stays on the training disk.",
+  ),
+}
+
+
+def score(plan: Plan, data_dir: Path) -> int:
+  """Answer the baseline prompts (`plan.data`) with Gemma 4 and the adapter of
+  `plan.continue_from`; same rent, reuse and delete rules as training."""
+  name = f"baseline-v1-{plan.continue_from}"
+  tracker = Tracker(data_dir=data_dir, run=name)
+  for row in tracker.stages:
+    if row["key"] in SCORE_TEXT:
+      row["title"], row["help"] = SCORE_TEXT[str(row["key"])]
+  tracker.begin("preflight", "Checking the test questions")
+  tracker.finish("preflight", f"{_lines(plan.data)} questions, each answered twice")
+  return _stages(Context(plan=plan, tracker=tracker, data_sha=sha256(plan.data)), SCORE_STEPS)
 
 
 def run(plan: Plan, data_dir: Path) -> int:
   """Run every stage in order; stop at the first failure with a plain explanation."""
   data_sha = sha256(plan.data)
   tracker = Tracker(data_dir=data_dir, run=plan.run_name(data_sha))
-  rows = sum(1 for line in plan.data.read_text(encoding="utf-8").splitlines() if line.strip())
   tracker.begin("preflight", "Checking the training data")
-  tracker.finish("preflight", f"{rows:,} conversations, sha256 {data_sha[:12]}…")
-  ctx = Context(plan=plan, tracker=tracker, data_sha=data_sha)
-  for key, message, step in STEPS:
+  tracker.finish("preflight", f"{_lines(plan.data):,} conversations, sha256 {data_sha[:12]}…")
+  return _stages(Context(plan=plan, tracker=tracker, data_sha=data_sha), STEPS)
+
+
+def _stages(ctx: Context, steps: tuple[Step, ...]) -> int:
+  tracker = ctx.tracker
+  for key, message, step in steps:
     tracker.begin(key, message)
     try:
       detail, skipped = step(ctx)

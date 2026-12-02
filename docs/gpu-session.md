@@ -43,6 +43,17 @@ the same run. Each stage checks before it works:
 The adapter stays on the training disk. Downloading it to a Mac still waits for a memorization
 probe ([llm-lab.md](llm-lab.md) §1 addendum), which this command does not run.
 
+## Scoring a trained adapter
+
+`uv run python -m agavus.gpu score [--run <finished run>] --approve-create --delete-when-done`
+answers the baseline test set (`python -m agavus.model.baseline_set`) with Gemma 4 alone and
+with the run's adapter, on the same rented machine and the same prompts. It reuses the rent,
+connect, install and weight stages, restores the adapter from the training disk, runs
+`answer.py` in a tmux session (resumable; progress and `DONE` like a training run) and copies
+only the answers to `<data_dir>/lab/eval/answers/`; the adapter never leaves the training disk.
+`python -m agavus.model.baseline_judge --answers <file>` then scores them blind (Claude and
+Codex: correctness 1-5, a correct law cited, safety).
+
 ## Which GPUs
 
 `agavus.gpu.catalog.CANDIDATES` is a fixed, ordered list; the session rents the first one that

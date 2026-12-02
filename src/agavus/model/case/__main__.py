@@ -52,13 +52,14 @@ def detect(out: Path, url: str, model: str) -> int:
   return 0
 
 
-def generate(out: Path, limit: int) -> int:
-  """Situations from the first `limit` substantial chunks (cached; rerun to continue)."""
+def generate(out: Path, limit: int, only: str | None = None) -> int:
+  """Situations from the first `limit` substantial chunks, optionally of one split ('exam' or
+  'train'); cached, so a rerun continues. situations.jsonl always gathers every cached chunk."""
   rows = [json.loads(line) for line in (out / "chunks.jsonl").open(encoding="utf-8")]
   items = [
     situations.Item(id=row["id"], note=row["note"], text=row["text"])
     for row in rows
-    if len(row["text"]) >= MIN_CHUNK
+    if len(row["text"]) >= MIN_CHUNK and only in (None, situations.split(row["note"]))
   ][:limit]
   redactor = redact.load(out / "roles.json")
 
@@ -103,6 +104,7 @@ def main(argv: Sequence[str] | None = None) -> int:
   parser.add_argument("--url", default="http://127.0.0.1:8085/v1", help="local model server")
   parser.add_argument("--model", default="", help="model id served there (detect)")
   parser.add_argument("--limit", type=int, default=30, help="chunks to process (situations)")
+  parser.add_argument("--split", choices=["exam", "train"], help="only this split (situations)")
   args = parser.parse_args(argv)
   settings = load_settings()
   if settings.case_dir is None:
@@ -112,7 +114,7 @@ def main(argv: Sequence[str] | None = None) -> int:
   if args.command == "detect":
     return detect(out, args.url, args.model)
   if args.command == "situations":
-    return generate(out, args.limit)
+    return generate(out, args.limit, args.split)
   if args.command == "index":
     return index(settings.data_dir, out)
   return prepare(settings.case_dir, out)
