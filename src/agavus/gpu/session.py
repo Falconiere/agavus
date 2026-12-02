@@ -291,7 +291,10 @@ def _fetch(ctx: Context) -> Outcome:
 def _cost(ctx: Context) -> None:
   if ctx.machine is None:
     return
-  charged, hours = provider.usage(ctx.machine.instance_id)
+  try:
+    charged, hours = provider.usage(ctx.machine.instance_id)
+  except ProviderError:  # one bad reply must not stop a paid session; the next poll retries
+    return
   ctx.tracker.cost = {"charged_brl": charged, "hours": hours}
   ctx.tracker.save()
 
