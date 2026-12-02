@@ -18,6 +18,7 @@ import json
 import re
 import sqlite3
 import sys
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import closing
 from dataclasses import asdict, dataclass
@@ -109,13 +110,17 @@ def oab_written(pages: Iterable[dict[str, object]]) -> list[Item]:
 def case_exam(rows: Iterable[dict[str, object]]) -> list[Item]:
   """Every question of every accepted case situation from the exam split."""
   items: list[Item] = []
+  situations: Counter[str] = Counter()  # one chunk can yield several situations
   for row in rows:
     if row.get("split") != "exam":
       continue
+    chunk = str(row["chunk"])
+    situation = situations[chunk]
+    situations[chunk] += 1
     laws = "; ".join(str(law) for law in cast(list[object], row["leis"]))
     for number, question in enumerate(cast(list[dict[str, object]], row["perguntas"])):
       text = f"{row['situacao']}\n\n{question['texto']}"
-      item_id = f"case-{row['chunk']}-{number}"
+      item_id = f"case-{chunk}-{situation}-{number}"
       items.append(Item(item_id, "case-exam", str(row["area"]), (("user", text),), laws))
   return items
 

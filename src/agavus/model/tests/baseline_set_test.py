@@ -56,17 +56,19 @@ def test_one_dialogue_in_ten_is_held_out_and_the_choice_is_stable() -> None:
   assert chosen == [digest for digest in digests if held_out_dialogue(digest)]
 
 
-def test_only_exam_split_case_situations_become_questions() -> None:
-  row = {
+def test_only_exam_split_case_situations_become_questions_with_distinct_ids() -> None:
+  row: dict[str, object] = {
     "situacao": "Uma mãe pede pensão.",
     "area": "F",
     "perguntas": [{"perspectiva": "genitora", "texto": "Quanto posso pedir?"}],
     "leis": ["Lei 5.478/1968, art. 4º"],
     "chunk": "abc",
   }
-  items = case_exam([{**row, "split": "train"}, {**row, "split": "exam"}])
+  exam = {**row, "split": "exam"}
+  items = case_exam([{**row, "split": "train"}, exam, exam])  # one chunk, two situations
   assert [(item.id, item.reference) for item in items] == [
-    ("case-abc-0", "Lei 5.478/1968, art. 4º")
+    ("case-abc-0-0", "Lei 5.478/1968, art. 4º"),
+    ("case-abc-1-0", "Lei 5.478/1968, art. 4º"),
   ]
   assert items[0].messages == (("user", "Uma mãe pede pensão.\n\nQuanto posso pedir?"),)
 
