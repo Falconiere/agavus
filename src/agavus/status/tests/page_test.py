@@ -126,3 +126,8 @@ def test_stepper_covers_every_status_with_an_icon_and_the_log_marks_its_source()
   assert "\\21B7" in page_style.STYLE  # skipped
   assert "MAC" in page_log.LOG_SCRIPT
   assert "GPU" in page_log.LOG_SCRIPT
+
+
+def test_without_a_session_the_hero_shows_only_while_a_gpu_bills() -> None:
+  assert 'show($("hero"), !d || d.state === "invalid" || rented().length > 0);' in PAGE
+  assert 'show($("hero"), true);' in PAGE

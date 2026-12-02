@@ -157,6 +157,7 @@ function paintHeader(s, c) {
   return kind;
 }
 function paintReady(s, now) {
+  show($("hero"), true);
   const updated = toMs(s.updated_at);
   const age = updated === null ? null : Math.max(0, (now - updated) / 1000);
   const c = { now, updated, stale: s.state === "running" && age !== null && age > STALE_SECONDS };
@@ -190,11 +191,13 @@ function paintReady(s, now) {
 }
 function paintEmpty(d) {
   mark($("pill"), "pill none");
-  put($("pill-text"), d ? "No session yet" : "Loading");
+  put($("pill-text"), d ? "No training running" : "Loading");
   show($("run"), false);
   put($("updated-t"), "");
   mark($("updated"), "updated");
   mark($("hero"), "card hero empty");
+  // With no session, the card only earns its space while a GPU is billing or the file is damaged.
+  show($("hero"), !d || d.state === "invalid" || rented().length > 0);
   put($("message"), d ? "No training session yet." : "Loading…");
   put($("progress-label"), !d ? "" : d.state === "invalid" ? d.reason : NO_SESSION_HELP);
   show($("billing"), false);

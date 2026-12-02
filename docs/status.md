@@ -20,7 +20,9 @@ repository root (`agavus.status.api.sources_from`). Nothing else is configured.
 In this order, all in the viewer's own time zone:
 
 1. **Header**: "Agathe training", a state pill (Training, Finished, Failed, Waiting or No
-   session yet), the run name and "updated 3 s ago", which ticks every second.
+   training running), the run name and "updated 3 s ago", which ticks every second.
+   With no session file the hero card below is hidden unless a GPU is billing; to retire a
+   finished run, move its `session.json` to `lab/gpu-session/archive/<run>.json`.
 2. **Hero card**: the session's one-sentence message in large text, a progress ring ("Step 120 of
    965 (12%)"), the time left in plain words ("about 58 min left", "finishes around 16:42"), the
    training time so far, the money spent and the GPU price per hour, and the rented machine
