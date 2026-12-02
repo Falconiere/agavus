@@ -8,6 +8,8 @@
   export-statutes  every distinct Planalto article -> JSONL for the GPU
   box-embed      on the rented GPU: embed an exported JSONL into a LanceDB folder there
   import-box     merge that folder (downloaded) into the local table
+  import-vectors  merge GPU vectors only (parquet: kind, origin, fp16 vector) with the texts of
+                 the JSONL they were embedded from, when the box's link is too slow for tables
   watch-box      on this Mac: mirror a GPU job's progress and cost into the dashboard (--job)
 
 Every path goes through `research.put`, so attribution, the privacy scan and conflict checks
@@ -21,12 +23,14 @@ import sqlite3
 import sys
 import time
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing
 from itertools import batched, islice
 from pathlib import Path
 
 import lancedb
+import numpy as np
+import pyarrow.parquet as pq
 
 from agavus.config.settings import load_settings
 from agavus.corpus.anonymize import contains_personal_data, strip_personal_data
@@ -57,6 +61,7 @@ JOBS = {
   ),
 }
 E5_TABLE = "passages"
+type Row = dict[str, object]
 COURT_CREDIT = "DJEN/CNJ: decisão publicada, anonimizada na ingestão (texto do corpus local)"
 
 
@@ -158,22 +163,63 @@ def export_statutes(data: Path, target: Path) -> int:
   return count
 
 
+def _merge(
+  data: Path, encoder: IndexEncoder, pick: Callable[[set[tuple[str, str]]], list[Row]]
+) -> int:
+  """Add the rows `pick` chooses, given the (kind, source) pairs the local table holds."""
+  with research.writable(data, encoder) as local:
+    rows = local.search().select(["kind", "root"]).limit(10_000_000).to_list()
+    fresh = pick({(str(row["kind"]), str(row["root"])) for row in rows})
+    for start in range(0, len(fresh), 5000):
+      local.add(fresh[start : start + 5000])
+  return len(fresh)
+
+
 def import_box(data: Path, folder: Path, encoder: IndexEncoder) -> int:
   """Merge a downloaded box folder into the local table (only sources not held yet)."""
   remote = research.open_table(folder, encoder.version, encoder.dimension)
-  with research.writable(data, encoder) as local:
-    rows = local.search().select(["kind", "root"]).limit(10_000_000).to_list()
-    held = {(str(row["kind"]), str(row["root"])) for row in rows}
-    fresh: list[dict[str, object]] = []
+
+  def pick(held: set[tuple[str, str]]) -> list[Row]:
     seen: set[tuple[str, str]] = set()  # a batch replayed after an interruption appears twice
+    fresh: list[Row] = []
     for row in remote.search().limit(10_000_000).to_list():
       key = (str(row["kind"]), str(row["origin"]))
       if (str(row["kind"]), str(row["root"])) not in held and key not in seen:
         seen.add(key)
         fresh.append(row)
-    for start in range(0, len(fresh), 5000):
-      local.add(fresh[start : start + 5000])
-  return len(fresh)
+    return fresh
+
+  return _merge(data, encoder, pick)
+
+
+def import_vectors(data: Path, vectors: Path, source: Path, encoder: IndexEncoder) -> int:
+  """Rebuild each passage's fragments here (same splitter as the GPU) and attach its vector;
+  passages already held, failing the privacy scan or without a vector are skipped."""
+  table = pq.read_table(vectors)
+  kinds, origins = table["kind"].to_pylist(), table["origin"].to_pylist()
+  keys = {key: i for i, key in enumerate(zip(kinds, origins, strict=True))}
+  matrix = np.asarray(
+    table["vector"].combine_chunks().values.to_numpy(zero_copy_only=False), dtype=np.float32
+  ).reshape(table.num_rows, encoder.dimension)
+
+  def pick(held: set[tuple[str, str]]) -> list[Row]:
+    fresh: list[Row] = []
+    with source.open(encoding="utf-8") as stream:
+      for line in stream:
+        r = json.loads(line)
+        p = Passage(**{**r, "labels": tuple(r["labels"])})
+        if (p.kind, p.origin) in held or contains_personal_data(p.text):
+          continue
+        parts = research.fragment_rows(p, encoder)
+        if not all((p.kind, str(part["origin"])) in keys for part in parts):
+          continue
+        for part in parts:
+          vector = matrix[keys[(p.kind, str(part["origin"]))]]
+          part["vector"] = (vector / np.linalg.norm(vector)).tolist()  # fp16 -> unit length
+        fresh += parts
+    return fresh
+
+  return _merge(data, encoder, pick)
 
 
 def index_tracked(data: Path, command: str, source: list[Passage]) -> None:
@@ -226,6 +272,7 @@ def main(argv: list[str] | None = None) -> int:
   parser.add_argument("command", choices=[*COMMANDS])
   parser.add_argument("--file", type=Path, help="JSONL to write or read")
   parser.add_argument("--folder", type=Path, help="LanceDB folder on the GPU or downloaded")
+  parser.add_argument("--vectors", type=Path, help="parquet of GPU vectors (import-vectors)")
   parser.add_argument("--instance", help="GPU Brasil instance id (watch-box)")
   parser.add_argument("--total", type=int, default=0, help="items the GPU job holds (watch-box)")
   parser.add_argument("--job", choices=["court", "statutes"], default="court", help="(watch-box)")
@@ -246,6 +293,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"embedded {box_embed(args.file, args.folder, encoder)} decisions")
   elif args.command == "import-box":
     print(f"merged {import_box(data, args.folder, encoder)} rows")
+  elif args.command == "import-vectors":
+    print(f"merged {import_vectors(data, args.vectors, args.file, encoder)} rows")
   else:
     source = current(data) if args.command == "current" else statutes(data)
     index_tracked(data, args.command, list(source))
@@ -259,6 +308,7 @@ COMMANDS = (
   "export-statutes",
   "box-embed",
   "import-box",
+  "import-vectors",
   "watch-box",
 )
 

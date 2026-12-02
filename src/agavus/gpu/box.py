@@ -44,9 +44,12 @@ class Box:
 
   def run(self, remote: str, *, timeout: float = 120, stdin: bytes | None = None) -> str:
     """Run one remote shell command and return its stdout; any failure raises BoxError."""
-    done = subprocess.run(
-      self._command(remote), input=stdin, capture_output=True, timeout=timeout, check=False
-    )
+    try:
+      done = subprocess.run(
+        self._command(remote), input=stdin, capture_output=True, timeout=timeout, check=False
+      )
+    except subprocess.TimeoutExpired as error:  # a slow or dropped link is a failure like any other
+      raise BoxError(f"remote command timed out after {timeout:g} s") from error
     if done.returncode != 0:
       tail = (done.stderr or done.stdout).decode("utf-8", "replace").strip().splitlines()[-3:]
       raise BoxError(f"remote command failed (exit {done.returncode}): {' | '.join(tail)}")

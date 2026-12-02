@@ -107,7 +107,7 @@ def open_table(folder: Path, version: str = MODEL_VERSION, dimension: int = DIME
   return db.create_table(name, schema=schema(dimension))
 
 
-def _rows(p: Passage, encoder: IndexEncoder) -> list[dict[str, object]]:
+def fragment_rows(p: Passage, encoder: IndexEncoder) -> list[dict[str, object]]:
   """One row per fragment, without vectors yet."""
   if p.kind not in KINDS or not all(x.strip() for x in (p.origin, p.credit, p.text)):
     raise ValueError("invalid passage or missing source attribution")
@@ -151,7 +151,7 @@ def put(
 ) -> int:
   """Index a batch; reruns add nothing and a changed source text raises. Returns rows added.
   `check=False` skips the stored-row lookup, for a fresh table whose caller tracks progress."""
-  rows = [row for p in passages for row in _rows(p, encoder)]
+  rows = [row for p in passages for row in fragment_rows(p, encoder)]
   fresh: list[dict[str, object]] = [] if check else rows
   for kind in {str(row["kind"]) for row in rows} if check else ():
     mine = [row for row in rows if row["kind"] == kind]
