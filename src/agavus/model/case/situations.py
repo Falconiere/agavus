@@ -127,7 +127,7 @@ def ask(
   call: Call, who: str, system: str, payload: str, schema: dict[str, object]
 ) -> tuple[str, dict[str, object]]:
   """One teacher call with that teacher's model: (served model, its JSON answer)."""
-  model, raw = call(who, system, payload, schema, TEACHERS[who])
+  model, raw = call(who, system, payload, schema, TEACHERS.get(who))  # OpenRouter names: None
   return model, json_object(raw)
 
 

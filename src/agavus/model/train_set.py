@@ -1,4 +1,4 @@
-"""Training set v2.2 for Agathe on Gemma 4: legal dialogues that cite, plus some general Portuguese.
+"""Training set v2.3 for Agathe on Gemma 4: legal dialogues that cite, plus some general Portuguese.
 
 Epoch 1 trained on general Portuguese only and lost law citations against base Gemma 4
 (docs/evals.md, baseline-v1). This set teaches the chat format the baseline measures:
@@ -16,9 +16,12 @@ Epoch 1 trained on general Portuguese only and lost law citations against base G
   quoted, v2.1 cited articles it never showed, docs/evals.md);
 - defence dialogues: the accused or the father asks about those situations and Agathe defends
   him from the excerpts shown (`python -m agavus.model.case defense`, the owner's purpose);
+- RAFT OAB rows (v2.3): training-side OAB questions with the needed article among distractors,
+  cited, or without it, deferred (`python -m agavus.model.oab_cli defer`; v2.2 cited a
+  remembered or nearby article on civil-law questions, docs/evals.md);
 - one general Portuguese conversation per `GENERAL_EVERY` legal ones, so fluency holds.
 
-  python -m agavus.model.train_set   # writes <data_dir>/lab/sft/v2.2/train.jsonl and manifest.json
+  python -m agavus.model.train_set   # writes <data_dir>/lab/sft/v2.3/train.jsonl and manifest.json
 """
 
 import hashlib
@@ -39,11 +42,12 @@ from agavus.model.law_search import Hit
 from agavus.model.sft_context import with_context
 from agavus.retrieve import research
 
-TARGET = Path("lab/sft/v2.2")
+TARGET = Path("lab/sft/v2.3")
 GENERAL = Path("phase1/data/sft_general_slice_clean.jsonl")  # under AGAVUS_FLUENCY_DIR
 OAB = Path("lab/text/oab/oab-dialogues.jsonl")
 CASE = Path("lab/case/answers-shown.jsonl")
 DEFENSE = Path("lab/case/defense.jsonl")
+OAB_DEFER = Path("lab/text/oab/oab-defer.jsonl")
 GENERAL_EVERY = 3  # one general conversation per three legal ones
 SEED = 2
 SOURCE = re.compile(r"\n\nFonte: (?P<name>.+), art\. (?P<number>[\d.]+[º°]?(?:-[A-Z])?)\.?\s*$")
@@ -145,9 +149,12 @@ def mix(legal: list[Messages], general: Sequence[Messages], seed: int) -> list[M
 def build(data: Path, general: Path, hits: Hits) -> tuple[list[Messages], Counter[str]]:
   with closing(research.read_store(data)) as db:
     legal, counts = dialogues(db, hits, SEED)
-  oab, case, defense = (_messages(data / path) for path in (OAB, CASE, DEFENSE))
-  counts["oab"], counts["case"], counts["defense"] = len(oab), len(case), len(defense)
-  taught = [*legal, *oab, *case, *defense]
+  sources = {"oab": OAB, "case": CASE, "defense": DEFENSE, "oab-defer": OAB_DEFER}
+  taught = list(legal)
+  for name, path in sources.items():
+    rows = _messages(data / path)
+    counts[name] = len(rows)
+    taught += rows
   rows = mix(taught, _messages(general), SEED)
   counts["general"] = len(rows) - len(taught)
   return rows, counts

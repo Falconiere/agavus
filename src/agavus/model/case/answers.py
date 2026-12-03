@@ -126,8 +126,22 @@ def process(
     return record
   asked = {"mensagem": turn, "leis_aplicaveis": item.reference, "resposta": text}
   check = json.dumps(asked, ensure_ascii=False)
-  review = reviewed(record, call, reviewer, (style.review, check), review_schema(style.checks))
-  if all(review.get(name) is True for name in style.checks):
+  return judged(record, call, (reviewer, check), style, (turn, text))
+
+
+def judged(
+  record: dict[str, object],
+  call: Call,
+  review: tuple[str, str],
+  style: Style,
+  dialogue: tuple[str, str],
+) -> dict[str, object]:
+  """`record` with the (reviewer, payload) verdict, and the (user turn, answer) dialogue when
+  every check of the style passes."""
+  reviewer, check = review
+  verdict = reviewed(record, call, reviewer, (style.review, check), review_schema(style.checks))
+  if all(verdict.get(name) is True for name in style.checks):
+    turn, text = dialogue
     turns = [{"role": "user", "content": turn}, {"role": "assistant", "content": text}]
     record["dialogue"] = {"messages": turns}
   return record

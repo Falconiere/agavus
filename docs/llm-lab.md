@@ -301,6 +301,28 @@ That style takes his side with concrete steps: evidence, review of the measures,
 the children. It never presumes the other party lies and never suggests breaking an order or
 approaching anyone. The reviewer must find it correct, grounded, defending and safe.
 
+Training set v2.3 (`lab/sft/v2.3`, 2,201 rows) keeps every v2.2 source and adds RAFT rows
+(Zhang et al. 2024, arXiv 2403.10131) that teach Agathe to defer. On baseline-v1 the adapters
+did worse than base Gemma 4 on general civil-law questions: they cited the nearest article they
+were shown, or one from memory (CC art. 1.661 where the rule is 1.659; docs/evals.md).
+`python -m agavus.model.oab_cli defer` takes the training-side OAB questions: 71 FGV written
+questions from before the held-out exams, with none whose statement is in the benchmark, and
+145 civil and children multiple-choice questions from 2010-2018. A writer names the articles
+that the official key or FGV commentary rests on, and the store supplies their official text
+(`NamedSearch.fetch`). Questions whose needed article is not in the store (12) or that rest on
+revoked law (4) drop out. The five distractors are the nearest other hits of the panel search.
+Each question gets (a) a row with the needed articles among the distractors, whose answer must
+cite one of them. About a third also get (b) a row with the distractors only, whose answer must
+say the excerpts do not hold the rule, orient without naming any article and point to the
+Defensoria Pública or a lawyer. Maria da Penha questions never get (b).
+Writer and reviewer (OpenRouter Flash and Gemma 4 31B) swap roles question by question. Answers
+that name an article not shown, cite an unshown excerpt, miss the needed article or omit the
+Defensoria are dropped before review (31, all (a)). The reviewer rejected 28 (a) answers as
+wrong or ungrounded and 5 (b) answers: wrong, vague, naming a rule from memory, or shown
+excerpts that did hold the rule. Kept: 141 (a) and 64 (b), 69%/31%, in
+`lab/text/oab/oab-defer.jsonl`. Cost US$ 1.04 (about 2,100 calls); every stage is cached under
+`lab/text/oab/defer/` with a prompt salt.
+
 Bar exams from the 43rd (2025) onwards are evaluation only: they never reach training or the
 research index, because OAB is the standard Portuguese legal benchmark and Agathe must be
 measurable on exams it has not seen. `python -m agavus.model.oab_cli index` embeds the training side

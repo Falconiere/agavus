@@ -76,12 +76,13 @@ def _between(text: str, start: str, end: str) -> str:
   return (body if tail < 0 else body[:tail]).strip()
 
 
-def oab_written(pages: Iterable[dict[str, object]]) -> list[Item]:
+def oab_written(pages: Iterable[dict[str, object]], held: bool = True) -> list[Item]:
   """Questions (not the practical piece) of held-out Civil Law model answers, once each, plus
-  any held-out written question about domestic violence."""
+  any held-out written question about domestic violence; `held=False` reads the training side
+  instead (`oab_defer`)."""
   documents: dict[str, list[tuple[int, str]]] = {}
   for page in pages:
-    if page.get("held_out"):
+    if bool(page.get("held_out")) == held:
       documents.setdefault(str(page["file"]), []).append(
         (int(str(page["page"])), str(page["text"]))
       )

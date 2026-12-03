@@ -1,7 +1,8 @@
-"""`uv run python -m agavus.model.oab_cli fetch|extract|index|dialogues` — OAB exams for Agathe.
+"""`uv run python -m agavus.model.oab_cli fetch|extract|index|dialogues|defer` — OAB for Agathe.
 
 fetch: the 2010-2018 dataset; extract: FGV PDF pages with held-out flags; index: embed the
-training side in the unified store (kind `oab`); dialogues: verified, explained training rows.
+training side in the unified store (kind `oab`); dialogues: verified, explained training rows;
+defer: RAFT rows that cite the needed article or defer without it (`oab_defer`, OpenRouter).
 """
 
 import argparse
@@ -15,8 +16,11 @@ from pathlib import Path
 import httpx
 
 from agavus.config.settings import load_settings
-from agavus.model import oab_dialogues
+from agavus.model import oab_defer, oab_dialogues, openrouter
+from agavus.model.baseline_set import chat_hits
+from agavus.model.cache_pool import Pool
 from agavus.model.dialogues.review_batch import call
+from agavus.model.named_search import NamedSearch
 from agavus.model.oab import (
   FOLDER,
   SOURCES,
@@ -57,9 +61,36 @@ def build_dialogues(data: Path, limit: int) -> int:
     print(f"\rOAB dialogues: {progress}", end="", flush=True)
 
   kept = oab_dialogues.run(items, folder / "dialogues", call, statute_retriever(data), report)
-  out = folder / "oab-dialogues.jsonl"
-  out.write_text("".join(json.dumps(d, ensure_ascii=False) + "\n" for d in kept), encoding="utf-8")
+  out = _written(folder / "oab-dialogues.jsonl", kept)
   print(f"\nKept {len(kept)} verified dialogues -> {out}")
+  return 0
+
+
+def _written(out: Path, rows: list[dict[str, object]]) -> Path:
+  out.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+  return out
+
+
+def build_defer(data: Path, limit: int) -> int:
+  """RAFT rows for the first `limit` training-side questions, written then multiple choice."""
+  folder = data / FOLDER
+  with (folder / "fgv-pages.jsonl").open(encoding="utf-8") as stream:
+    pages = [json.loads(line) for line in stream]
+  items = oab_defer.written_items(pages) + oab_defer.choice_items(
+    questions(folder / "oab_exams.jsonl")
+  )
+  search = NamedSearch(data, chat_hits(data), data / "lab/named-search")
+
+  def report(progress: str) -> None:
+    print(f"\rOAB defer rows: {progress}", end="", flush=True)
+
+  pool = Pool(folder / "defer", report, oab_defer.WORKERS)
+  records = oab_defer.run(items[:limit], pool, call, oab_defer.retriever(search))
+  out = _written(folder / "oab-defer.jsonl", oab_defer.dialogues(records))
+  print()
+  for reason, count in sorted(oab_defer.tally(records).items()):
+    print(f"{reason:48} {count}")
+  print(f"{len(oab_defer.dialogues(records))} rows -> {out}\n{openrouter.spent()}")
   return 0
 
 
@@ -105,8 +136,12 @@ def add_pdf(
 
 def main(argv: list[str] | None = None) -> int:
   parser = argparse.ArgumentParser(prog="python -m agavus.model.oab_cli", description=__doc__)
-  parser.add_argument("command", choices=["fetch", "extract", "index", "dialogues", "add", "label"])
-  parser.add_argument("--limit", type=int, default=100, help="questions to process (dialogues)")
+  parser.add_argument(
+    "command", choices=["fetch", "extract", "index", "dialogues", "defer", "add", "label"]
+  )
+  parser.add_argument(
+    "--limit", type=int, default=100, help="questions to process (dialogues, defer)"
+  )
   parser.add_argument("--pdf", type=Path, help="PDF to add (add)")
   parser.add_argument("--credit", default="", help="author, publisher and license (add)")
   parser.add_argument(
@@ -134,8 +169,9 @@ def main(argv: list[str] | None = None) -> int:
       return 2
     research.tag_documents(data, args.kind, {f"extra:{args.file}": list(args.label)})
     return 0
-  if args.command == "dialogues":
-    return build_dialogues(data, args.limit)
+  builders = {"dialogues": build_dialogues, "defer": build_defer}
+  if args.command in builders:
+    return builders[args.command](data, args.limit)
   if args.command == "fetch":
     with httpx.Client(trust_env=False) as client:
       print(f"oab_exams: {fetch(SOURCES['oab_exams'], exams, client)} rows -> {exams}")
