@@ -19,7 +19,7 @@ from pathlib import Path
 
 MAX_NEW_TOKENS = 700
 # Named-search prompts reach about 6.1k tokens; the answer's 700 must fit after the longest one.
-MAX_LEN = 8192
+MAX_LEN = 7168  # vLLM fits at most ~8.1k on a 5090 beside the bf16 weights
 CHUNK = 64  # prompts per vLLM call; answers and progress are saved after each
 VARIANTS = ("base", "agathe")
 type Row = dict[str, object]
