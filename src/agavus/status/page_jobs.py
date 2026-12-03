@@ -1,5 +1,7 @@
 """The background-jobs card (style and JavaScript, spliced into PAGE): one row per job with a
-progress bar, speed, time left, where it runs and what it has cost. Hidden when there is none."""
+progress bar, speed, time left, where it runs and what it has cost. Hidden when there is none.
+A finished job (complete or failed) can be archived, alone or all at once; its record moves to
+`lab/jobs/archive/` and the card disappears."""
 
 JOBS_STYLE = r"""
 .jobs { display: grid; gap: var(--s3); }
@@ -20,6 +22,11 @@ JOBS_STYLE = r"""
   font-size: .875rem; }
 .job-facts b { color: var(--ink); font-weight: 600; }
 .job-detail { color: var(--ink-3); font: .75rem/1.4 var(--mono); overflow-wrap: anywhere; }
+.job-head-end { display: flex; align-items: center; gap: var(--s2); }
+.archive { padding: 4px 12px; border: 1px solid var(--line); border-radius: 8px;
+  color: var(--ink-2); background: var(--card); font: 600 .75rem var(--font); cursor: pointer; }
+.archive:hover { color: var(--ink); }
+.archive:disabled { opacity: .5; cursor: progress; }
 """
 
 JOBS_SCRIPT = r"""
@@ -68,13 +75,36 @@ function jobRow(j, now) {
   row.className = `job ${stale ? "stale" : j.state}`;
   row.append(top, bar, line, make("p", "job-help", j.help));
   if (j.detail) row.append(make("p", "job-detail", j.detail));
+  if (j.state !== "running") {
+    const button = make("button", "archive", "Archive");
+    button.type = "button";
+    button.dataset.archive = j.key;
+    button.setAttribute("aria-label", `Archive ${j.title}`);
+    top.append(button);
+  }
   return row;
 }
+async function archiveJobs(key, button) {
+  button.disabled = true;
+  const path = key ? `/api/jobs/${encodeURIComponent(key)}/archive` : "/api/jobs/archive";
+  try {
+    const res = await fetch(path, { method: "POST", headers: { "X-Agathe-Action": "archive" } });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  } catch (error) {
+    app.offline = `Archiving failed: ${error.message}`;
+  }
+  pollLive();
+}
+$("jobs-card").addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-archive]");
+  if (button) archiveJobs(button.dataset.archive, button);
+});
 function paintJobs(now) {
   const list = (app.live && app.live.jobs) || [];
   show($("jobs-card"), list.length > 0);
   const running = list.filter((j) => j.state === "running").length;
   put($("jobs-sub"), running ? `${running} running` : "all finished");
+  show($("jobs-archive"), list.length > running);
   $("jobs").replaceChildren(...list.map((j) => jobRow(j, now)));
 }
 """

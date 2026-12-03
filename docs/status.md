@@ -2,8 +2,8 @@
 
 A local, read-only page for one question: **how is the GPU training session going right now?** It
 shows the current session of [gpu-session.md](gpu-session.md) as a calm live view that a
-non-expert can read. It uses the Python standard library only, binds `127.0.0.1` and writes no
-file. The only subprocess is `fish` (with `curl`), which lists the rented machines.
+non-expert can read. It uses the Python standard library only and binds `127.0.0.1`. Its one
+write is archiving a finished job on request (below); it never deletes a file. The only subprocess is `fish` (with `curl`), which lists the rented machines.
 
 ## Run it
 
@@ -141,6 +141,13 @@ update for `stale_after` seconds (three minutes unless the job sets more) is mar
 possibly stopped, and a slow rate is shown per hour. The lab dialogue collection
 (`data/lab/dialogue-collection/collect.py`) publishes one job per legal area against its
 accepted-dialogue target.
+
+A finished job (complete or failed) has an **Archive** button, and the card header has
+**Archive finished** for all of them. Archiving moves the record to
+`<data_dir>/lab/jobs/archive/<key>-<UTC time>.json`; nothing is deleted, and a running job is
+never archived. The page sends `POST /api/jobs/<key>/archive` or `POST /api/jobs/archive` with
+the header `X-Agathe-Action: archive`; a request without it gets 403, so another site cannot
+archive through the browser.
 
 ## What the machine tile shows
 

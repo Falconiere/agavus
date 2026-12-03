@@ -2,11 +2,12 @@
 
 import json
 from dataclasses import replace
+from http import HTTPStatus
 from pathlib import Path
 from typing import cast
 
-from agavus.status.api import Sources, live_payload
-from agavus.status.jobs import JOBS, Job, Meter, jobs
+from agavus.status.api import ACTION, Sources, live_payload, respond_post
+from agavus.status.jobs import ARCHIVE, JOBS, Job, Meter, archive, jobs
 from agavus.status.page import PAGE
 
 JOB = Job("embed-test", "Embed test", "Turns texts into vectors.", "mac", "passages", 0, 10)
@@ -52,3 +53,26 @@ def test_running_jobs_are_listed_first(tmp_path: Path) -> None:
   Meter(tmp_path, replace(JOB, key="old")).update(10, state="complete")
   Meter(tmp_path, replace(JOB, key="live")).update(3)
   assert [job["key"] for job in jobs(tmp_path)] == ["live", "old"]
+
+
+def test_finished_jobs_are_archived_never_deleted_and_running_ones_stay(tmp_path: Path) -> None:
+  Meter(tmp_path, JOB).update(10, state="complete")
+  Meter(tmp_path, replace(JOB, key="still-going", title="Still going")).update(2)
+  Meter(tmp_path, replace(JOB, key="gave-up", title="Gave up")).update(1, state="failed")
+  assert archive(tmp_path, "still-going") == [] and archive(tmp_path, "../escape") == []
+  assert archive(tmp_path, "embed-test") == ["embed-test"]
+  assert archive(tmp_path) == ["gave-up"]  # every finished one; the running job stays
+  assert [job["key"] for job in jobs(tmp_path)] == ["still-going"]
+  kept = sorted(path.name.split("-20")[0] for path in (tmp_path / ARCHIVE).glob("*.json"))
+  assert kept == ["embed-test", "gave-up"]
+
+
+def test_only_the_dashboard_can_archive(tmp_path: Path) -> None:
+  Meter(tmp_path, JOB).update(10, state="complete")
+  sources = Sources(tmp_path)
+  status, _, body = respond_post("/api/jobs/embed-test/archive", None, sources)
+  assert status == HTTPStatus.FORBIDDEN and jobs(tmp_path)
+  status, _, body = respond_post("/api/jobs/embed-test/archive", ACTION[1], sources)
+  assert status == HTTPStatus.OK and json.loads(body) == {"archived": ["embed-test"]}
+  assert respond_post("/api/nope", ACTION[1], sources)[0] == HTTPStatus.NOT_FOUND
+  assert 'id="jobs-archive"' in PAGE and "X-Agathe-Action" in PAGE

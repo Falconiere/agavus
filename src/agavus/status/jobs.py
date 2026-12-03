@@ -3,9 +3,12 @@
 Each job publishes one record, `<data_dir>/lab/jobs/<key>.json`, written atomically: a job on
 this Mac writes its own, a job on a rented GPU is mirrored by a watcher on this Mac. The
 dashboard reads every record, validates it like the session file and skips a damaged one.
+A finished record can be archived from the page: it moves to `lab/jobs/archive/`, never deleted.
 """
 
 import json
+import os
+import re
 import time
 from collections import deque
 from dataclasses import asdict, dataclass, field, replace
@@ -23,6 +26,8 @@ from agavus.status.session import (
 )
 
 JOBS = Path("lab/jobs")
+ARCHIVE = JOBS / "archive"
+KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")  # a record's file name, nothing that walks
 PLACES = ("mac", "gpu")
 JOB_STATES = ("running", "complete", "failed")
 MIN_MINUTES = 0.1  # before this, a rate is noise
@@ -116,3 +121,28 @@ def jobs(data: Path) -> list[dict[str, object]]:
       continue
   found.sort(key=lambda job: str(job["started_at"]), reverse=True)
   return sorted(found, key=lambda job: job["state"] != "running")
+
+
+def archive(data: Path, key: str | None = None) -> list[str]:
+  """Move the finished record `key` (or every finished one) to the archive; return their keys.
+
+  Running, missing, damaged or oddly named records stay put: archiving never stops a job.
+  """
+  folder = data / JOBS
+  names = [key] if key is not None else [path.stem for path in sorted(folder.glob("*.json"))]
+  moved: list[str] = []
+  for name in names:
+    path = folder / f"{name}.json"
+    if not KEY.fullmatch(name) or not path.is_file():
+      continue
+    try:
+      record = _job(_mapping(json.loads(path.read_text(encoding="utf-8")), "job"))
+    except (OSError, ValueError, RecursionError, _InvalidSessionError):
+      continue
+    if record["state"] == "running":
+      continue
+    target = data / ARCHIVE / f"{name}-{now().replace(':', '')}.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(path, target)
+    moved.append(name)
+  return moved

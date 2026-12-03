@@ -46,8 +46,9 @@ _TEMPLATE = r"""<!doctype html>
   <p id="offline" class="callout bad" role="alert" hidden></p>
   <p id="stale" class="callout warn" role="status" hidden></p>
   <section id="jobs-card" class="card" aria-labelledby="jobs-title" hidden>
-    <div class="card-head"><h2 id="jobs-title">Background jobs</h2><span id="jobs-sub"
-      class="legend"></span></div>
+    <div class="card-head"><h2 id="jobs-title">Background jobs</h2><div class="job-head-end">
+      <span id="jobs-sub" class="legend"></span><button id="jobs-archive" type="button"
+      class="archive" data-archive="" hidden>Archive finished</button></div></div>
     <div id="jobs" class="jobs"></div>
   </section>
   <section id="hero" class="card hero empty" aria-labelledby="message">
