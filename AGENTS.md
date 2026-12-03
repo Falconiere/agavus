@@ -63,8 +63,10 @@ to make a gate pass — fix the code.
   composed data; pipelines take an area parameter.
 - **Safety ceiling**: M→F loss = 10 and Reject|M = 8 are global maximums.
   No change may make Maria da Penha matters easier to reject or misroute.
-- **Answers are cited excerpts, never generated opinions.** When uncertain,
-  defer (three-way decision) — do not guess. No legal advice.
+- **Answers are grounded opinions.** Agathe applies the retrieved excerpts to the
+  user's facts and cites only excerpts it was shown; when they do not support an
+  answer, defer (three-way decision) — do not guess. Always point to the
+  Defensoria Pública or a lawyer. (Excerpt-only answers revoked 2026-12-02.)
 - **Config only in `agavus.config.settings`** (frozen typed `Settings`).
   New config = env var + field + `.env.example` entry. Never read
   `os.environ` elsewhere.

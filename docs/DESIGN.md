@@ -8,8 +8,10 @@ restricted to **TJDFT** data and two domains.
 ## 1. Goals
 
 1. Route documents and questions to family law, domestic violence or outside scope.
-2. Return cited excerpts or a rule conclusion with its statutory premise. Defer when
-   the evidence is insufficient.
+2. Answer with a grounded opinion: apply the law in the retrieved excerpts to the user's
+   facts, cite only those excerpts, and point to the Defensoria Pública or a lawyer. Defer
+   when the excerpts do not support an answer. (Until 2026-12-02 answers were cited excerpts
+   only; the owner revoked that rule because quoting alone did not answer people.)
 
 Production inference runs on CPU. The private learned-classifier comparison can also
 train on local MPS. Research artifacts remain isolated from production. Protect
@@ -245,6 +247,9 @@ and `agavus -p QUESTION` for cited answers. The CLI documents each output and ex
 The engine matches grounded facts to three area-scoped rules and retrieves the cited
 provision before delivering a rule conclusion. Language-model training takes place in
 an isolated lab. The local Python server in `src/agavus/server/` serves the static chat
-page and streams CPU continuations. Conversations belong to the browser. Production answers continue to
-use the cited retrieval and deferral pipeline.
+page and streams CPU continuations. Conversations belong to the browser. Answers come from
+Agathe (Gemma 4 with a LoRA adapter) given the excerpts the chat retrieves. The model runs on a
+rented GPU behind an OpenAI-compatible endpoint; agavus only calls it over HTTP, so the engine
+stays pure Python and CPU-only. Routing, retrieval and deferral keep their rules, and an
+answer may cite only the excerpts it was shown.
 [Reasoning](reasoning.md) · [Lab isolation and data rules](llm-lab.md)
