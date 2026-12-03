@@ -1,29 +1,55 @@
-"""OpenRouter teachers: the reply must follow the schema, come from the model asked for and
-never from a host in China."""
+"""OpenRouter teachers: the reply must come from the model asked for, never from a host in
+China, and be usable JSON; requests keep one cache session per model and system prompt."""
 
 import pytest
+from openai.types.chat import ChatCompletion
 
-from agavus.model.openrouter import CHINA, body, served
+from agavus.model.openrouter import CHINA, routing, served, text
 
-SCHEMA: dict[str, object] = {"type": "object", "properties": {"resposta": {"type": "string"}}}
 FLASH = "deepseek/deepseek-v4.1-flash"
 
 
-def test_the_request_asks_for_the_schema_and_skips_china_and_data_collection() -> None:
-  request = body(FLASH, "Responda só JSON.", "Pergunta?", SCHEMA)
-  assert request["response_format"] == {
-    "type": "json_schema",
-    "json_schema": {"name": "answer", "strict": True, "schema": SCHEMA},
-  }
-  provider = request["provider"]
+def _reply(model: str, host: str, content: str | None, finish: str = "stop") -> ChatCompletion:
+  # The shape OpenRouter returns (docs: chat completions response with provider and usage).
+  return ChatCompletion.model_validate(
+    {
+      "id": "gen-1",
+      "object": "chat.completion",
+      "created": 1,
+      "model": model,
+      "provider": host,
+      "choices": [
+        {
+          "index": 0,
+          "finish_reason": finish,
+          "message": {"role": "assistant", "content": content},
+        }
+      ],
+      "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15, "cost": 0.0001},
+    }
+  )
+
+
+def test_routing_skips_china_and_data_keepers_and_keeps_one_cache_session() -> None:
+  fields = routing(FLASH, "Responda só JSON.", "none")
+  provider = fields["provider"]
   assert isinstance(provider, dict)
   assert set(CHINA) <= set(provider["ignore"]) and provider["data_collection"] == "deny"
+  assert fields["reasoning"] == {"effort": "none"}
+  assert fields["session_id"] == routing(FLASH, "Responda só JSON.", "low")["session_id"]
+  assert fields["session_id"] != routing(FLASH, "Outro prompt.", "none")["session_id"]
 
 
 def test_the_served_model_and_host_are_checked() -> None:
-  reply: dict[str, object] = {"model": f"{FLASH}-1017", "provider": "Together"}
-  assert served(reply, FLASH) == f"{FLASH}-1017@Together"
+  assert served(_reply(f"{FLASH}-1017", "Together", "{}"), FLASH) == f"{FLASH}-1017@Together"
   with pytest.raises(ValueError, match="host in China"):
-    served({"model": FLASH, "provider": "Baidu"}, FLASH)
+    served(_reply(FLASH, "Baidu", "{}"), FLASH)
   with pytest.raises(ValueError, match="not"):
-    served({"model": "qwen/qwen3.8-27b", "provider": "Together"}, FLASH)
+    served(_reply("qwen/qwen3.8-27b", "Together", "{}"), FLASH)
+
+
+def test_empty_cut_or_broken_replies_are_refused() -> None:
+  assert text(_reply(FLASH, "Together", '{"resposta": "ok"}')) == '{"resposta": "ok"}'
+  for content, finish in ((None, "stop"), ('{"resposta": "o', "length"), ("não é JSON", "stop")):
+    with pytest.raises(ValueError):
+      text(_reply(FLASH, "Together", content, finish))

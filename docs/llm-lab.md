@@ -807,10 +807,16 @@ automated examination alone.
 
 The case, defence and OAB teachers and reviewers can run through OpenRouter instead of the
 subscription CLIs: pass `Flash` (DeepSeek V4.1 Flash), `Gemma31` or `Qwen27` wherever a judge
-name goes (`agavus.model.openrouter.MODELS`). Each request asks for the caller's JSON schema,
-skips providers hosted in China and providers that may keep the data, and refuses a reply from
-another model or a China host. Usage and US$ add up in `openrouter.USAGE`. The key comes from
-`OPENROUTER_API_KEY`. Cached results carry a salt of the prompts and models in their file names
+name goes (`agavus.model.openrouter.MODELS`). Calls go through the official OpenAI client
+(pooled connections, `Retry-After` honored) with OpenRouter's fields in `extra_body`. Each
+request asks for the caller's JSON schema, skips providers hosted in China and providers that
+may keep the data, prefers the fastest hosts, and refuses a reply from another model, a China
+host, or one that is empty, cut or not JSON. Reasoning is off unless a call asks for it (Flash's
+default reasoning took 23 s a call). A call slower than 45 s fails and is not retried; the cache
+redoes it next run. One `session_id` per model and system prompt keeps a prompt on one provider
+so its automatic prefix cache is reused (45% of input tokens cached in the first live burst).
+Tokens, cached tokens, US$ and seconds per call add up in `openrouter.USAGE`. The key comes
+from `OPENROUTER_API_KEY`. Cached results carry a salt of the prompts and models in their file names
 (`cache_pool.Pool.salt`), so a changed prompt or model redoes only its own work.
 
 ### Gemma teacher and Claude reviewer

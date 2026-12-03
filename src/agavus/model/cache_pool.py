@@ -15,10 +15,18 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
+import openai
 
 type Record = dict[str, object]
 SALT = 10  # hex characters of the salt kept in file names
-FAILURES = (subprocess.SubprocessError, httpx.HTTPError, ValueError, KeyError, TypeError)
+FAILURES = (
+  subprocess.SubprocessError,
+  httpx.HTTPError,
+  openai.APIError,
+  ValueError,
+  KeyError,
+  TypeError,
+)
 
 
 @dataclass(frozen=True)
