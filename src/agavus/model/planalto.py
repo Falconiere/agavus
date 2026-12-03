@@ -34,7 +34,7 @@ INDEXES = (
 FIXED = ("constituicao/constituicaocompilado.htm",)
 INDEX = re.compile(r"(?:quadro[^/]*|/quadro/[^/]+|/_leis\d{4})\.htm$")
 LAW = re.compile(r"/(?:l|lcp|ldl|del)[\d.]+[a-z]?\.htm$")
-CONSOLIDATED = re.compile(r"(?:compilad[oa]|cons)\.htm$")
+CONSOLIDATED = re.compile(r"(?:compilad[oa]|cons(?:olidad[oa])?)\.htm$")
 HREF = re.compile(r"""href\s*=\s*["']([^"'#]+)""", re.IGNORECASE)
 
 
@@ -88,6 +88,15 @@ def _relative(url: str) -> str:
   return url.removeprefix(SITE)
 
 
+def own_version(url: str, link: str) -> bool:
+  """Whether `link` is the consolidated text of the law at `url` ('l13146.htm' ->
+  'l13146compilado.htm'), not of a law the page amends: taking the first consolidated link had
+  stored Lei 8.213 as Lei 13.146, and 533 other laws as some law they amend (2026-12-03)."""
+  stem = url.rsplit("/", 1)[1].removesuffix(".htm")
+  name = link.rsplit("/", 1)[1]
+  return name.startswith(stem) and CONSOLIDATED.fullmatch(name[len(stem) :]) is not None
+
+
 def _refresh(crawl: Crawl, url: str, folder: Path) -> tuple[bytes, bool]:
   """The newest capture of `url` and whether it changed since the last run."""
   capture = folder / "sources" / f"{_relative(url)}.html"
@@ -117,7 +126,7 @@ def _refresh(crawl: Crawl, url: str, folder: Path) -> tuple[bytes, bool]:
 def _newest(crawl: Crawl, url: str, folder: Path) -> tuple[str, bytes, bool]:
   """Follow a law page to its consolidated version, when Planalto links one."""
   payload, changed = _refresh(crawl, url, folder)
-  versions = [link for link in links(decode_html(payload), url) if CONSOLIDATED.search(link)]
+  versions = [link for link in links(decode_html(payload), url) if own_version(url, link)]
   if not versions:
     return url, payload, changed
   target = versions[0]
@@ -125,27 +134,36 @@ def _newest(crawl: Crawl, url: str, folder: Path) -> tuple[str, bytes, bool]:
   return target, newest, changed or newer
 
 
-def _rows(url: str, target: str, payload: bytes, statutes: Sequence[str]) -> tuple[list[str], int]:
-  """JSONL rows of the articles that survive the leak check, and how many articles there were."""
+type Extracted = tuple[list[str], int, list[str]]  # kept rows, articles found, withheld rows
+
+
+def _rows(url: str, target: str, payload: bytes, statutes: Sequence[str]) -> Extracted:
+  """JSONL rows of the articles that survive the leak check, how many articles there were, and
+  the rows of those it withholds."""
   found = dict(articles(FederalLaw(_relative(url), _relative(target)), payload))
   if any("\ufffd" in body for body in found.values()):
     raise ValueError("undecodable article text")
   clean = set(without_leaks(tuple(found.values()), statutes))
-  rows = [
-    json.dumps(
-      {"license": PUBLIC_DOMAIN, "url": target, "origin_ref": ref, "text": body},
-      ensure_ascii=False,
-    )
-    + "\n"
-    for ref, body in found.items()
-    if body in clean
-  ]
-  return rows, len(found)
+  kept: list[str] = []
+  withheld: list[str] = []
+  for ref, body in found.items():
+    row = {"license": PUBLIC_DOMAIN, "url": target, "origin_ref": ref, "text": body}
+    (kept if body in clean else withheld).append(json.dumps(row, ensure_ascii=False) + "\n")
+  return kept, len(found), withheld
 
 
-def _store(out: Path, rows: list[str], found: int, counts: dict[str, int]) -> None:
-  """Write one law's rows; a law with no articles left is revoked, and its empty file says so."""
+def _store(folder: Path, out: Path, extracted: Extracted, counts: dict[str, int]) -> None:
+  """Write one law's rows; a law with no articles left is revoked, and its empty file says so.
+
+  The leak check's withheld rows go under `withheld/`: never training text (`load_planalto`
+  reads only `articles/`), but the chat may still quote them (`load_withheld`)."""
+  rows, found, withheld = extracted
   save_bytes(out, "".join(rows).encode())
+  aside = folder / "withheld" / out.relative_to(folder / "articles")
+  if withheld:
+    save_bytes(aside, "".join(withheld).encode())
+  else:
+    aside.unlink(missing_ok=True)
   if not found:
     # Planalto strikes out every article of a revoked law.
     counts["revoked"] += 1
@@ -174,7 +192,7 @@ def fetch_planalto(
       if not changed and out.is_file():
         counts["unchanged"] += 1
         continue
-      _store(out, *_rows(url, target, payload, statutes), counts)
+      _store(folder, out, _rows(url, target, payload, statutes), counts)
     except (httpx.HTTPError, ValueError) as error:
       counts["failed"] += 1
       print(f"planalto: {url}: {error}")
@@ -193,23 +211,32 @@ def reextract_planalto(data_dir: Path, statutes: Sequence[str]) -> dict[str, int
     payload, target = page.read_bytes(), url
     for link in links(decode_html(payload), url):
       newest = folder / "sources" / f"{_relative(link)}.html"
-      if CONSOLIDATED.search(link) and newest.is_file():
+      if own_version(url, link) and newest.is_file():
         payload, target = newest.read_bytes(), link
         break
     try:
-      _store(out, *_rows(url, target, payload, statutes), counts)
+      _store(folder, out, _rows(url, target, payload, statutes), counts)
     except ValueError as error:
       counts["failed"] += 1
       print(f"planalto: {url}: {error}")
   return counts
 
 
-def load_planalto(data_dir: Path) -> tuple[str, ...]:
-  """Saved article texts, in path order; empty until fetched."""
-  folder = data_dir / PLANALTO_DIR / "articles"
-  return tuple(
-    str(json.loads(line)["text"])
-    for path in sorted(folder.rglob("*.jsonl"))
+def _saved(data_dir: Path, kind: str) -> list[dict[str, str]]:
+  """Every saved row under `articles/` or `withheld/`, in path order."""
+  return [
+    json.loads(line)
+    for path in sorted((data_dir / PLANALTO_DIR / kind).rglob("*.jsonl"))
     for line in path.read_text(encoding="utf-8").splitlines()
     if line
-  )
+  ]
+
+
+def load_withheld(data_dir: Path) -> list[dict[str, str]]:
+  """The rows the leak check withheld from training: license, url, origin_ref and text."""
+  return _saved(data_dir, "withheld")
+
+
+def load_planalto(data_dir: Path) -> tuple[str, ...]:
+  """Saved article texts, in path order; empty until fetched."""
+  return tuple(str(row["text"]) for row in _saved(data_dir, "articles"))

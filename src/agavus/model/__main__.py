@@ -230,7 +230,8 @@ def run_fetch_federal() -> int:
 
 
 def run_fetch_planalto(arguments: list[str]) -> int:
-  """Refresh every indexed federal law; `--offline` re-extracts the saved captures instead."""
+  """Refresh every indexed federal law; `--offline` re-extracts the saved captures instead, and
+  law page urls as arguments refresh only those laws (one the index pages miss)."""
   data_dir = load_settings().data_dir
   try:
     statutes = read_bundle(data_dir / BUNDLE_FILE).statutes
@@ -241,7 +242,7 @@ def run_fetch_planalto(arguments: list[str]) -> int:
     captured = sorted((data_dir / PLANALTO_DIR / "indexes").glob("*.html"))
     with httpx.Client(timeout=60) as client:
       crawl = Crawl(client)
-      laws = discover(crawl, captured)
+      laws = arguments or discover(crawl, captured)
       print(f"planalto: {len(laws)} law pages from {len(captured)} saved listings", flush=True)
       counts = fetch_planalto(data_dir, crawl, statutes, laws)
   except (OSError, ValueError, httpx.HTTPError) as error:

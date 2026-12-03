@@ -19,6 +19,8 @@ from agavus.model.planalto import (
   fetch_planalto,
   links,
   load_planalto,
+  load_withheld,
+  own_version,
   reextract_planalto,
 )
 
@@ -35,7 +37,8 @@ PAGES = {
   '<a href="L8069.htm">ECA</a><a href="../MPV/Principal.htm">MPV</a>',
   YEAR: '<a href="L14900.htm">14.900</a><a href="../Msg/Vep/VEP-1-24.htm">veto</a>'
   '<a href="../../../leis/_Lei-Ordinaria.htm">back</a>',
-  AMENDED: '<a href="L8069compilado.htm">Texto compilado</a><p>Art. 1º Texto original.</p>',
+  AMENDED: '<a href="L8213cons.htm">Lei que altera</a><a href="L8069compilado.htm">Texto '
+  "compilado</a><p>Art. 1º Texto original.</p>",
   COMPILED: f"<p>Art. 1º Texto <strike>antigo</strike> novo.</p><p>Art. 2º {COPIED}.</p>",
   IN_PLACE: "<p>Art. 1º Lei atual.</p><p>Brasília, 1º de março.</p><p>Assinatura</p>",
   REVOKED: "<p><strike>Art. 1º Revogado.</strike></p>",
@@ -98,6 +101,7 @@ def test_fetch_keeps_newest_text_and_refreshes_only_changes(tmp_path: Path) -> N
       "dropped": 1,
     }
     assert load_planalto(tmp_path) == ("Art. 1º Lei atual.", "Art. 1º Texto novo.")
+    assert [row["origin_ref"] for row in load_withheld(tmp_path)] == [f"{COMPILED}, art. 2"]
     row = json.loads(
       (tmp_path / PLANALTO_DIR / "articles" / "leis" / "l8069.htm.jsonl").read_text(
         encoding="utf-8"
@@ -121,6 +125,14 @@ def test_fetch_keeps_newest_text_and_refreshes_only_changes(tmp_path: Path) -> N
   }
   assert all("if-none-match" in r.headers for r in requests if str(r.url) != MISSING)
   assert load_planalto(tmp_path) == ("Art. 1º Lei atual.", "Art. 1º Texto novo.")
+
+
+def test_only_the_laws_own_consolidated_text_replaces_it() -> None:
+  assert own_version(AMENDED, COMPILED)
+  assert own_version(SITE + "leis/l10406.htm", SITE + "leis/l10406compilada.htm")
+  assert not own_version(SITE + "leis/l13146.htm", SITE + "leis/l8213cons.htm")
+  assert own_version(SITE + "leis/l6015.htm", SITE + "leis/l6015consolidado.htm")
+  assert not own_version(SITE + "leis/l8213.htm", SITE + "leis/l82130cons.htm")
 
 
 def test_offline_reextraction_rebuilds_articles_from_captures(tmp_path: Path) -> None:

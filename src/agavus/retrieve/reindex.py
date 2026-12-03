@@ -5,6 +5,7 @@
                  the curated statutes stay because the Planalto store misses core family and
                  Maria da Penha articles
   statutes       all Planalto articles in the unified store (`articles` table)
+  withheld       only the Planalto articles the training leak check withholds
   dialogues      mirror the dialogue pool's accepted legal dialogues (new added, revoked removed)
   export-court   every anonymized DJEN decision (residual contacts blanked) -> JSONL for the GPU
   export-statutes  every distinct Planalto article -> JSONL for the GPU
@@ -35,6 +36,7 @@ import pyarrow.parquet as pq
 
 from agavus.config.settings import load_settings
 from agavus.corpus.anonymize import contains_personal_data, strip_personal_data
+from agavus.corpus.statutes import STATUTES
 from agavus.gpu import provider
 from agavus.gpu.box import BoxError, box_at
 from agavus.gpu.provider import ProviderError
@@ -56,6 +58,11 @@ JOBS = {
     "Each Planalto article becomes a Qwen3 vector, so a question finds the right article even "
     "when it uses different words.",
   ),
+  "withheld": (
+    "Embed the law articles kept out of training",
+    "Articles the training leak check sets aside (they quote the exam statutes) still answer "
+    "questions; each becomes a Qwen3 vector so the chat can find them by meaning.",
+  ),
   "court": (
     "Embed court decisions on the GPU",
     "The anonymized DJEN decisions are turned into Qwen3 vectors on the rented GPU, about ten "
@@ -64,6 +71,8 @@ JOBS = {
 }
 E5_TABLE = "passages"
 type Row = dict[str, object]
+# Written by the lab's Planalto crawl (agavus.model.planalto), which the product may not import.
+WITHHELD = Path("lab/text/planalto/withheld")
 COURT_CREDIT = "DJEN/CNJ: decisão publicada, anonimizada na ingestão (texto do corpus local)"
 
 
@@ -91,18 +100,40 @@ def _fragment(origin: str) -> int:
   return int(origin.split(FRAGMENT, 1)[1].split("/", maxsplit=1)[0]) if FRAGMENT in origin else 0
 
 
-def statutes(data: Path) -> Iterator[Passage]:
+def withheld(data: Path) -> Iterator[dict[str, str]]:
+  """Planalto articles the training leak check sets aside: url, origin_ref and text."""
+  for path in sorted((data / WITHHELD).rglob("*.jsonl")):
+    with path.open(encoding="utf-8") as lines:
+      yield from (json.loads(line) for line in lines if line.strip())
+
+
+def statutes(data: Path, *, only_withheld: bool = False) -> Iterator[Passage]:
   """Every distinct Planalto article (the store holds many repeated copies of the same law),
-  cited by law name and article, or by its source reference when two laws share a name."""
+  cited by law name and article, or by its source reference when two laws share a name.
+
+  The articles the leak check withholds from training join too, except the domain statutes'
+  own (the curated rows already hold those). `only_withheld` yields just those, so adding them
+  does not walk the whole store (a full pass embeds about 5 articles a second on the Mac)."""
   query = (
     "SELECT origin_ref, name, url, text FROM articles"
     " WHERE id IN (SELECT MIN(id) FROM articles GROUP BY origin_ref) ORDER BY id"
   )
   with closing(research.read_store(data)) as db:
     rows = db.execute(query).fetchall()
+    names = dict(db.execute("SELECT url, name FROM articles GROUP BY url").fetchall())
+  domain = {ref.url for ref in STATUTES}
+  aside = [
+    (row["origin_ref"], names.get(row["url"], row["url"]), row["url"], row["text"])
+    for row in withheld(data)
+    if row["url"] not in domain
+  ]
+  rows += aside
+  wanted = {ref for ref, _, _, _ in aside} if only_withheld else None
   cites = [f"{name}, {ref.split(', ', 1)[1]}" if ", " in ref else ref for ref, name, _, _ in rows]
   shared = {cite for cite, many in Counter(cites).items() if many > 1}
   for (ref, _, url, text), cite in zip(rows, cites, strict=True):
+    if wanted is not None and ref not in wanted:
+      continue
     if text and text.strip() and not contains_personal_data(text):
       origin = ref if cite in shared else cite
       yield Passage("statute", origin, text, f"Planalto: {url}", ("fonte:planalto",))
@@ -298,7 +329,10 @@ def main(argv: list[str] | None = None) -> int:
   elif args.command == "import-vectors":
     print(f"merged {import_vectors(data, args.vectors, args.file, encoder)} rows")
   else:
-    source = current(data) if args.command == "current" else statutes(data)
+    if args.command == "current":
+      source = current(data)
+    else:
+      source = statutes(data, only_withheld=args.command == "withheld")
     index_tracked(data, args.command, list(source))
   return 0
 
@@ -306,6 +340,7 @@ def main(argv: list[str] | None = None) -> int:
 COMMANDS = (
   "current",
   "statutes",
+  "withheld",
   "dialogues",
   "export-court",
   "export-statutes",

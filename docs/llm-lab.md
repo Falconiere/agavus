@@ -251,6 +251,14 @@ that changed. Planalto refuses default HTTP clients; the crawler identifies itse
 `Mozilla/5.0 (compatible; agavus-lab/0.1)` and waits half a second between requests. The new
 legislation portal lists decree-laws but accepts only browsers: save its two decree-law listing
 pages under `data/lab/text/planalto/indexes/` with a browser before crawling.
+Only the law's own consolidated text replaces its page (`l13146.htm` → `l13146compilado.htm`,
+or `consolidado`); until 2026-12-03 the first consolidated link won, which stored 534 laws as
+a law they amend (Lei 13.146 held Lei 8.213). Explicit urls refresh just those laws
+(`fetch-planalto <url>…`, used for Lei 6.015/1973, whose own page `l6015.htm` answers 404;
+only `l6015consolidado.htm` exists). Articles the leak check drops are kept apart under
+`withheld/`: never training text, but the chat may quote them (Código Penal arts. 129, 147 and
+147-B, CPC art. 497; 4,429 rows, 4,102 outside the domain statutes; `reindex withheld` embeds
+those).
 
 Baseline test set v1 (`agavus.model.baseline_set`, 2026-12-02): held-out OAB written Civil
 Law questions (exams 44+) with FGV's commented answers, case questions only from the case
