@@ -52,7 +52,8 @@ connect, install and weight stages, restores the adapter from the training disk,
 `answer.py` with vLLM in a tmux session (resumable; progress and `DONE` like a training run) and copies
 only the answers to `<data_dir>/lab/eval/answers/`; the adapter never leaves the training disk.
 `python -m agavus.model.baseline_judge --answers <file>` then scores them blind (Claude and
-Codex: correctness 1-5, a correct law cited, safety).
+Codex: correctness 1-5, a correct law cited, safety; Jev judges each answer alone). Between
+rounds, `--judges Jev` gives a quick read; judge any adapter you would ship with all three.
 
 Scoring runs on vLLM, installed by the setup stage in its own `vllm-venv` beside the training
 venv. It batches the 256 answers in about 10 minutes, where one-at-a-time transformers

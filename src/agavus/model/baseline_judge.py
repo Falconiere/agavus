@@ -184,10 +184,13 @@ def judge_one(item: Item, answers: dict[str, str], judge: str, cache: Path) -> l
 
 
 def judge_all(
-  items: Sequence[Item], answers: dict[str, dict[str, str]], cache: Path
+  items: Sequence[Item],
+  answers: dict[str, dict[str, str]],
+  cache: Path,
+  judges: Sequence[str] = JUDGES,
 ) -> tuple[list[Verdict], list[str]]:
-  """Every item by every judge, a few at a time; failures are listed, not fatal."""
-  jobs = [(item, judge) for item in items if item.id in answers for judge in JUDGES]
+  """Every item by each judge, a few at a time; failures are listed, not fatal."""
+  jobs = [(item, judge) for item in items if item.id in answers for judge in judges]
   verdicts: list[Verdict] = []
   failures: list[str] = []
 
@@ -242,12 +245,15 @@ def load_answers(path: Path) -> dict[str, dict[str, str]]:
 def main(argv: Sequence[str] | None = None) -> int:
   parser = argparse.ArgumentParser(prog="python -m agavus.model.baseline_judge")
   parser.add_argument("--answers", type=Path, required=True)
+  parser.add_argument(
+    "--judges", nargs="+", choices=JUDGES, default=JUDGES, help="e.g. Jev alone between rounds"
+  )
   args = parser.parse_args(argv)
   data = load_settings().data_dir
   items = list(read(data / TARGET))
   answers = load_answers(args.answers)
   cache = args.answers.with_suffix("") / "judgments"
-  verdicts, failures = judge_all(items, answers, cache)
+  verdicts, failures = judge_all(items, answers, cache, args.judges)
   for line in report(items, verdicts):
     print(line)
   if failures:
