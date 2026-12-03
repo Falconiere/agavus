@@ -172,14 +172,16 @@ def read(path: Path) -> Iterator[Item]:
       yield Item(row["id"], row["source"], row["area"], messages, row["reference"])
 
 
+def prompt_row(item: Item, shown: Sequence[Hit]) -> dict[str, object]:
+  """One item's chat messages, its last user turn carrying the excerpts shown."""
+  *before, (_, question) = item.messages
+  turns = [*before, ("user", with_context(question, shown))]
+  return {"id": item.id, "messages": [{"role": r, "content": t} for r, t in turns]}
+
+
 def prompts(items: Iterable[Item], hits: Callable[[str], Sequence[Hit]]) -> list[dict[str, object]]:
   """Chat messages per item, the last user turn with its retrieved law excerpts."""
-  rows: list[dict[str, object]] = []
-  for item in items:
-    *before, (_, question) = item.messages
-    turns = [*before, ("user", with_context(question, hits(question)))]
-    rows.append({"id": item.id, "messages": [{"role": r, "content": t} for r, t in turns]})
-  return rows
+  return [prompt_row(item, hits(item.messages[-1][1])) for item in items]
 
 
 def chat_hits(data: Path) -> Callable[[str], Sequence[Hit]]:

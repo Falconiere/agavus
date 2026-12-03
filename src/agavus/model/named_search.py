@@ -3,12 +3,13 @@
 On baseline-v1 the chat's search showed only 40% of the articles the case references need, and
 an answer that cites only what it is shown cannot do better (2026-12-03). Asked to name the
 articles, three fast models without reasoning (DeepSeek V4.1 Flash, Gemma 4 31B, Qwen3.8 27B,
-in parallel through OpenRouter) name most of the rest in about 1 s a question. The models only
+in parallel through OpenRouter) name most of the rest in about 1 s a question, reading the last
+few turns so a follow-up keeps its subject. The models only
 point: every excerpt shown is the official text from the corpus or the Planalto index, so
 citations stay bound to real law. Articles more models agree on come first, then articles a
-single model named, then the chat's own hits, up to `MAX_HITS`: on baseline-v1 that shows 71% of
-the needed case articles (was 40%) and 53% for OAB (was 14%). Without an OpenRouter key, or
-when every model fails, the chat's own hits are returned unchanged.
+single model named, then the chat's own hits, up to `MAX_HITS`: on baseline-v1 that shows 93% of
+the needed case articles (81% before, counted the same way), 83% for dialogues and 56% for OAB.
+Without an OpenRouter key, or when every model fails, the chat's own hits are returned as is.
 """
 
 import hashlib
@@ -23,7 +24,7 @@ from pathlib import Path
 from agavus.config.settings import load_settings
 from agavus.corpus.storage import CorpusStorage
 from agavus.model import openrouter
-from agavus.model.baseline_set import PROMPTS, TARGET, chat_hits, prompts, read
+from agavus.model.baseline_set import PROMPTS, TARGET, chat_hits, prompt_row, read
 from agavus.model.chat_search import statute_names
 from agavus.model.law_search import Hit, search, unique_hits
 from agavus.model.sft_rules import article_number
@@ -32,14 +33,20 @@ PANEL = tuple(openrouter.MODELS.values())
 # 15 excerpts of up to 1,200 characters keep the longest baseline prompt near 5,100 tokens, so a
 # 700-token answer still fits the 6,144-token window (16 reached ~5,400).
 MAX_HITS = 15
-NAMED = 6  # articles each model may name
+NAMED = 8  # articles each model may name
+# Naming the main article alone missed the ones it depends on (Maria da Penha arts. 5, 7, 19, 20,
+# 24-A); asking for definitions and procedure too raised case recall from 81% to 93% (2026-12-03).
 SYSTEM = (
   "Você é especialista em direito brasileiro. Dada uma pergunta, liste os artigos de lei que "
-  f"fundamentam a resposta (até {NAMED}), do mais ao menos importante. Para cada um, dê a lei "
-  "pelo número oficial (ex.: 'Lei 10.406/2002' para o Código Civil, 'Lei 13.105/2015' para o "
-  "CPC, 'Lei 11.340/2006', 'Decreto-Lei 2.848/1940' para o Código Penal) e o número do artigo "
-  "sem parágrafos (ex.: '1.659', '22'). Responda só JSON."
+  f"fundamentam uma resposta completa (até {NAMED}), do mais ao menos importante: o artigo "
+  "principal, os que definem os conceitos que ele usa (por exemplo, as formas de violência) e "
+  "os que regulam o procedimento (concessão, revisão, prisão, descumprimento e suas "
+  "consequências). Para cada um, dê a lei pelo número oficial (ex.: 'Lei 10.406/2002' para o "
+  "Código Civil, 'Lei 13.105/2015' para o CPC, 'Lei 11.340/2006', 'Decreto-Lei 2.848/1940' para "
+  "o Código Penal) e o número do artigo sem parágrafos (ex.: '1.659', '22'). Responda só JSON."
 )
+EARLIER = 4  # earlier turns the panel sees, so a follow-up ("e se ele descumprir?") has a subject
+TURN_CHARS = 600
 SCHEMA: dict[str, object] = {
   "type": "object",
   "properties": {
@@ -59,6 +66,7 @@ SCHEMA: dict[str, object] = {
 NUMBER = re.compile(r"\d[\d.]*(?:-[A-Z])?")
 NAMED_PROMPTS = Path("lab/eval/baseline-v1-named-prompts.jsonl")
 type Named = list[tuple[str, str]]  # (law, article number) as a model wrote them
+type Turns = Sequence[tuple[str, str]]  # (role, text) before the question
 
 
 def number(written: str) -> str:
@@ -70,6 +78,14 @@ def number(written: str) -> str:
 def law(written: str) -> str:
   """'Lei nº 11.340/2006' -> 'Lei 11.340/2006', the way the corpus names its statutes."""
   return " ".join(written.replace("nº", "").replace("n.º", "").split())
+
+
+def asked(question: str, earlier: Turns) -> str:
+  """What the panel reads: the last few turns, then the question (dialogue recall 50% -> 83%)."""
+  shown = [f"{'Pessoa' if r == 'user' else 'Agathe'}: {t[:TURN_CHARS]}" for r, t in earlier]
+  if not shown:
+    return question
+  return "Conversa até aqui:\n" + "\n".join(shown[-EARLIER:]) + f"\n\nPergunta atual: {question}"
 
 
 def ranked(answers: Sequence[Named]) -> list[tuple[tuple[str, str], int]]:
@@ -128,9 +144,9 @@ class NamedSearch:
     same = hits and hits[0].number.rstrip("º").replace(".", "") == written_number.replace(".", "")
     return hits[0] if same else None
 
-  def hits(self, question: str) -> list[Hit]:
+  def hits(self, question: str, earlier: Turns = ()) -> list[Hit]:
     """Agreed articles first, then single-model articles, then the chat's own hits."""
-    answers = self.named(question) if openrouter.has_key() else []
+    answers = self.named(asked(question, earlier)) if openrouter.has_key() else []
     found = [(self.fetch(*pair), votes) for pair, votes in ranked(answers)]
     agreed = [hit for hit, votes in found if hit is not None and votes > 1]
     single = [hit for hit, votes in found if hit is not None and votes == 1]
@@ -141,7 +157,10 @@ def main() -> int:
   """Write baseline-v1 prompts whose excerpts come from the named search, beside the old ones."""
   data = load_settings().data_dir
   finder = NamedSearch(data, chat_hits(data), data / "lab/named-search")
-  rows = prompts(list(read(data / TARGET)), finder.hits)
+  rows = [
+    prompt_row(item, finder.hits(item.messages[-1][1], item.messages[:-1]))
+    for item in read(data / TARGET)
+  ]
   with (data / NAMED_PROMPTS).open("w", encoding="utf-8") as out:
     for row in rows:
       out.write(json.dumps(row, ensure_ascii=False) + "\n")

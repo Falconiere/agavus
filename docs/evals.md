@@ -271,9 +271,15 @@ writes `lab/eval/baseline-v1-named-prompts.jsonl` beside the old prompts.
 | Prompts | Case | Dialogue | OAB | Longest prompt (est. tokens) |
 |---|---|---|---|---|
 | Chat search | 40% | 53% | 14% | 3,986 |
-| Named search | 71% | 57% | 53% | about 5,100 |
+| Named search, first prompt | 71% | 57% | 53% | about 5,100 |
+| Named search, final | 93%* | 83% | 56% | about 5,100 |
 
-Shares are needed article numbers found among the excerpt labels (the law is not checked). The
+Shares are needed article numbers found among the excerpt labels; * counts law and number for
+the case references that name their law (81% for the first prompt counted that way). Naming
+the main article alone missed the ones it depends on (Maria da Penha arts. 5, 7, 19, 20, 24-A);
+the final prompt asks for the definitions and the procedure too, up to 8 articles per model.
+Dialogue follow-ups ("e se ele descumprir?") name no subject, so the panel also reads the last
+four turns (50% to 83%). The
 128 questions cost US$ 0.09 through OpenRouter at 0.8 s a call. Alone, Flash with low reasoning
 named more (78% case) but took 9.3 s a call; no single fast model passed 65%. Next: answer the
 named prompts with base Gemma 4, v2.1 and v2.2 in one GPU round and judge them.

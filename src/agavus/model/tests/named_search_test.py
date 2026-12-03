@@ -1,6 +1,6 @@
 """The panel's named articles: normalized, deduplicated per model, agreed ones first."""
 
-from agavus.model.named_search import law, number, ranked
+from agavus.model.named_search import asked, law, number, ranked
 
 CC, LMP = "Lei 10.406/2002", "Lei 11.340/2006"
 
@@ -21,3 +21,11 @@ def test_articles_more_models_agree_on_come_first() -> None:
     ((CC, "1.661"), 1),
   ]
   assert ranked([[], []]) == []
+
+
+def test_a_follow_up_is_asked_with_the_last_turns() -> None:
+  assert asked("O que é medida protetiva?", ()) == "O que é medida protetiva?"
+  earlier = [("user", "Fui afastado de casa."), ("assistant", "Pela Lei 11.340/2006...")]
+  text = asked("E se eu descumprir?", earlier)
+  assert text.startswith("Conversa até aqui:\nPessoa: Fui afastado de casa.\nAgathe: Pela")
+  assert text.endswith("Pergunta atual: E se eu descumprir?")
