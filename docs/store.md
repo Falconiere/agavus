@@ -93,6 +93,16 @@ reviewed batch and at completion) (court decisions and statutes can be embedded 
 through `box-embed` and merged back with `import-box`). Embedding is always a local model: nothing is
 sent to an embedding API.
 
+STF and STJ precedents on family law and domestic violence (súmulas, the STJ's Jurisprudência
+em Teses, repetitive and general-repercussion themes, Informativo entries, decision summaries,
+from the MIT-licensed Advocacia Aberta base; see [corpus/sources.md](corpus/sources.md)) are
+`precedent` passages: `python -m agavus.model.precedents` embeds them, each cited by its
+official URL, credited to the court and to the repository commit, and labelled
+`fonte:advocacia-aberta`, `tipo:<kind>` and `tribunal:<stf|stj>`. `python -m
+agavus.model.precedents "<pergunta>"` shows the closest ones. In the chat's excerpts a
+precedent is labelled by its name (`[n] STJ, Súmula 536:`), never as an article, and only when
+it is close to the question (`MAX_DISTANCE`).
+
 Run `uv run python -m agavus.retrieve.research "Como funciona a guarda compartilhada?"`
 to see the original statutory and publication passages with their citations. The command uses
 the pinned multilingual E5 encoder. Each distinct passage text has one vector per encoder

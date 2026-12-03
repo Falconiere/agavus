@@ -31,9 +31,19 @@ from agavus.retrieve.encoder import MODEL_VERSION, IndexEncoder, load_encoder
 
 PUBLIC = ("statute", "publication")
 # "case": the owner's redacted private case (agavus.model.case); "oab": bar-exam questions and
-# official answers (agavus.model.oab); "court": anonymized DJEN decisions. All three are only
-# read when asked for.
-KINDS = (*PUBLIC, "reference", "validation", "example", "asr-review", "case", "oab", "court")
+# official answers (agavus.model.oab); "court": anonymized DJEN decisions; "precedent": STF and
+# STJ súmulas, theses and themes (agavus.model.precedents). All four are only read when asked.
+KINDS = (
+  *PUBLIC,
+  "reference",
+  "validation",
+  "example",
+  "asr-review",
+  "case",
+  "oab",
+  "court",
+  "precedent",
+)
 FOLDER = Path("store/lancedb")
 TABLE = "passages"  # e5 (the original table); other encoders get their own, see table_name
 DIMENSION = 384  # multilingual-e5-small

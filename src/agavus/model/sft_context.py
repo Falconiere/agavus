@@ -44,8 +44,13 @@ def _clipped(text: str) -> str:
   return text if len(text) <= CONTEXT_CHARS else text[:CONTEXT_CHARS].rstrip() + "…"
 
 
+WHOLE = "*"  # a hit cited by its name alone, e.g. a precedent ('STJ, Súmula 536')
+
+
 def cited(hit: Hit) -> str:
-  """How a hit is labeled: '<law>, art. N', or '<law>, ementa'."""
+  """How a hit is labeled: '<law>, art. N', '<law>, ementa', or its name for a precedent."""
+  if hit.number == WHOLE:
+    return hit.name
   return f"{hit.name}, ementa" if hit.number == EMENTA else f"{hit.name}, art. {hit.number}"
 
 
