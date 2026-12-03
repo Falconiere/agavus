@@ -3,7 +3,7 @@
 import json
 
 from agavus.model.law_search import Hit
-from agavus.server.gemma import HISTORY, SYSTEM, deltas, request
+from agavus.server.gemma import HISTORY, SYSTEM, Gemma, chosen, deltas, request
 
 LMP = "Lei nº 11.340, de 7 de agosto de 2006"
 PROMPT_TOKENS = 2609
@@ -36,3 +36,12 @@ def test_stream_events_become_text_pieces_and_usage() -> None:
   pieces = list(deltas([*lines, b"\n", b"data: [DONE]\n"], usage))
   assert pieces == ["Pelo art. 19, ", "o juiz pode rever."]
   assert usage["prompt_tokens"] == PROMPT_TOKENS
+
+
+def test_out_of_scope_questions_go_to_the_base_model() -> None:
+  routed = Gemma("http://x", "agathe", _search, "gemma-4-12b-it", lambda text: "pensão" in text)
+  assert chosen(routed, [("user", "Posso reduzir a pensão?")]) == "agathe"
+  assert chosen(routed, [("user", "Qual o prazo da usucapião?")]) == "gemma-4-12b-it"
+  follow_up = [("user", "Meu ex atrasou a pensão."), ("assistant", "…"), ("user", "E o prazo?")]
+  assert chosen(routed, follow_up) == "agathe"  # the whole conversation decides, not one turn
+  assert chosen(Gemma("http://x", "agathe", _search), [("user", "usucapião")]) == "agathe"

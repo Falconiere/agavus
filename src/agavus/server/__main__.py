@@ -3,7 +3,7 @@
 import argparse
 import json
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import suppress
 from pathlib import Path
 from socketserver import ThreadingMixIn
@@ -16,6 +16,7 @@ from agavus.classify.router import QueryRouter
 from agavus.classify.router_store import ensure_router
 from agavus.config.settings import load_settings
 from agavus.corpus.storage import CorpusStorage
+from agavus.decide import rule
 from agavus.model.baseline_set import chat_hits
 from agavus.model.bundle import BUNDLE_FILE
 from agavus.model.chat_search import load_extractor
@@ -64,6 +65,21 @@ def product_answerer(data_dir: Path) -> ProductAnswerer | None:
   return ProductAnswerer(router, storage, encoder)
 
 
+def in_scope(data_dir: Path) -> Callable[[str], bool] | None:
+  """The area router's check: False only when the three-way rule rejects the question."""
+  encoder, registry = load_encoder(data_dir), data_dir / "store" / "agathe.db"
+  if encoder is None or not registry.is_file():
+    return None
+  router = ensure_router(registry, encoder)
+  return lambda text: rule.decide(router.probabilities([text])[0]).action != "reject"
+
+
+def _gemma(options: argparse.Namespace, data_dir: Path) -> Gemma:
+  base = options.gemma_base or None
+  check = in_scope(data_dir) if base else None
+  return Gemma(options.gemma, options.gemma_model, chat_hits(data_dir), base, check)
+
+
 def serve(arguments: Sequence[str]) -> int:
   """Serve the static chat and CPU inference API on one loopback origin."""
   data_dir = load_settings().data_dir
@@ -87,6 +103,11 @@ def serve(arguments: Sequence[str]) -> int:
     "--gemma", metavar="URL", help="Agathe no GPU (vLLM, ex.: http://127.0.0.1:18864)"
   )
   parser.add_argument("--gemma-model", default="agathe", help="modelo servido (padrão: agathe)")
+  parser.add_argument(
+    "--gemma-base",
+    default="gemma-4-12b-it",
+    help="modelo base para perguntas fora de família e Maria da Penha ('' desliga a rota)",
+  )
   options = parser.parse_args(arguments)
   run: Path = options.pilot or options.run
   torch.set_num_threads(THREADS)
@@ -103,7 +124,7 @@ def serve(arguments: Sequence[str]) -> int:
   db: Path = options.search
   extractor = load_extractor(data_dir, db) if chat and db.is_file() else None
   answerer = product_answerer(data_dir) if chat else None
-  gemma = Gemma(options.gemma, options.gemma_model, chat_hits(data_dir)) if options.gemma else None
+  gemma = _gemma(options, data_dir) if options.gemma else None
   try:
     app = application(
       model,

@@ -34,7 +34,11 @@ each answer on the GPU from the excerpts the chat retrieves (`agavus.server.gemm
 the asker's side with a firm opinion and practical ideas, cites only the excerpts shown, never
 presumes the other party lies and never helps anyone get around a court order. Without the
 flag the chat quotes the best passage, as before. The GPU server must be running
-(`data/lab/gpu-session/teacher.py`).
+(`data/lab/gpu-session/teacher.py`). A conversation the area router rejects as outside family
+law and domestic violence (the three-way rule's `reject`, never an unsure `defer`) goes to Gemma
+4 alone (`--gemma-base`, default `gemma-4-12b-it`; `--gemma-base ''` turns this off): on
+baseline-v1 the adapter answered general civil law (OAB) worse than the base model, and routing
+lifted those answers from 3.46 to 3.67 with v2.1 (docs/evals.md).
 
 A name answers 502 while its process is stopped.
 

@@ -41,11 +41,25 @@ type Hits = Callable[[str], Sequence[Hit]]
 
 @dataclass(frozen=True)
 class Gemma:
-  """Where Agathe is served and how the chat finds excerpts for a question."""
+  """Where Agathe is served and how the chat finds excerpts for a question.
+
+  With `base` and `in_scope`, a question the area router confidently rejects as outside family
+  law and domestic violence goes to Gemma 4 alone: on baseline-v1 Agathe's adapter answered
+  general civil law (OAB) worse than the base model (2026-12-03, docs/evals.md)."""
 
   url: str  # e.g. http://127.0.0.1:18864, tunneled to the GPU
   model: str  # served model name: 'agathe' is the adapter, the base names serve Gemma alone
   hits: Hits
+  base: str | None = None  # the served base model for out-of-scope questions
+  in_scope: Callable[[str], bool] | None = None  # the area router: False only when rejected
+
+
+def chosen(gemma: Gemma, turns: Sequence[tuple[str, str]]) -> str:
+  """The served model for this conversation: Agathe unless the router rejects its subject."""
+  if gemma.base is None or gemma.in_scope is None:
+    return gemma.model
+  asked = " ".join(text for role, text in turns if role == "user")
+  return gemma.model if gemma.in_scope(asked) else gemma.base
 
 
 def request(turns: Sequence[tuple[str, str]], hits: Hits) -> tuple[list[dict[str, str]], list[Hit]]:
@@ -81,8 +95,9 @@ def answer(gemma: Gemma, turns: Sequence[tuple[str, str]]) -> Iterator[bytes]:
   """Stream Agathe's reply to the last user turn, then metrics and the excerpts shown."""
   began = perf_counter()
   messages, found = request(turns, gemma.hits)
+  model = chosen(gemma, turns)
   body = {
-    "model": gemma.model,
+    "model": model,
     "messages": messages,
     "stream": True,
     "stream_options": {"include_usage": True},
@@ -108,7 +123,7 @@ def answer(gemma: Gemma, turns: Sequence[tuple[str, str]]) -> Iterator[bytes]:
     "used": usage.get("prompt_tokens", 0),
     "capacity": CONTEXT,
     "generated": True,
-    "model": gemma.model,
+    "model": model,
   }
   sources = [{"name": h.name, "number": h.number, "origin_ref": h.origin_ref} for h in found]
   yield line({"metrics": metrics, "sources": sources})
