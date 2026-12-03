@@ -131,7 +131,10 @@ class NamedSearch:
     return answers
 
   def fetch(self, written_law: str, written_number: str) -> Hit | None:
-    """The official text of one named article, from the corpus or the Planalto index."""
+    """The official text of one named article, from the corpus or else the Planalto index.
+
+    The corpus holds only part of some statutes (the Civil Code's family book), so a miss there
+    falls back to Planalto, which has the rest (OAB civil questions, 2026-12-03)."""
     if written_law in self._names:
       url, name = self._names[written_law]
       for candidate in (written_number, written_number + "º"):
@@ -139,7 +142,6 @@ class NamedSearch:
         if document is not None:
           found = article_number(document.origin_ref, document.text)
           return Hit(f"{url}, art. {candidate}", name, found, document.text)
-      return None
     hits = search(self._db, f"{written_law} art. {written_number}", 1)
     same = hits and hits[0].number.rstrip("º").replace(".", "") == written_number.replace(".", "")
     return hits[0] if same else None

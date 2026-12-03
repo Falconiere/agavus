@@ -28,10 +28,12 @@ VIP: dict[str, str] = {
   "RTX_A6000": "vip_NVIDIA-RTX-A6000",
   "A40": "vip_NVIDIA-A40",
 }
+# vip before economic for each card: on 2026-12-03 three economic rentals failed (offer gone,
+# machine never appeared, machine in error) while every vip rental so far has started.
 CANDIDATES: tuple[str, ...] = tuple(
   key
   for gpu in GPUS
-  for key in (*(f"economic_{gpu}{region}" for region in REGIONS), VIP.get(gpu, ""))
+  for key in (VIP.get(gpu, ""), *(f"economic_{gpu}{region}" for region in REGIONS))
   if key
 )
 
