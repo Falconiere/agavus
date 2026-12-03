@@ -24,7 +24,7 @@ from pathlib import Path
 
 from agavus.config.settings import load_settings
 from agavus.corpus.storage import CorpusStorage
-from agavus.model import openrouter
+from agavus.model import openrouter, precedents
 from agavus.model.baseline_set import PROMPTS, TARGET, chat_hits, prompt_row, read
 from agavus.model.chat_search import statute_names
 from agavus.model.law_search import (
@@ -36,7 +36,7 @@ from agavus.model.law_search import (
   search,
 )
 from agavus.model.planalto import FIXED, SITE, load_withheld
-from agavus.model.sft_context import CONTEXT_CHARS, QUESTION, cited
+from agavus.model.sft_context import CONTEXT_CHARS, QUESTION, WHOLE, cited
 from agavus.model.sft_rules import article_number
 from agavus.retrieve import research
 
@@ -171,7 +171,10 @@ def ranked(answers: Sequence[Named]) -> list[tuple[tuple[str, str], int]]:
 
 
 def article_of(hit: Hit) -> tuple[str, str]:
-  """Which article a hit is, however its source cites it (corpus, index or research store)."""
+  """Which article a hit is, however its source cites it (corpus, index or research store);
+  a precedent is known by its name ('STJ, Súmula 542')."""
+  if hit.number == WHOLE:
+    return hit.name, WHOLE
   return law_key(hit.name), hit.number.removesuffix("º").replace("º-", "-").replace(".", "")
 
 
@@ -233,9 +236,10 @@ class NamedSearch:
     hits: Callable[[str], Sequence[Hit]],
     cache: Path | None,
     meaning: Callable[[str], Sequence[Hit]] = lambda _: [],
+    precedents: Callable[[str], Sequence[Hit]] = lambda _: [],
   ) -> None:
     self._db, self._hits, self._cache = data_dir / "store/agathe.db", hits, cache
-    self._meaning = meaning
+    self._meaning, self._precedents = meaning, precedents
     self._storage = CorpusStorage(data_dir)
     self._names = statute_names(data_dir)
     self._domain = {law_key(name): name for name in self._names}
@@ -295,16 +299,18 @@ class NamedSearch:
     return [(hit, votes) for hit, votes in found if hit is not None]
 
   def hits(self, question: str, earlier: Turns = ()) -> list[Hit]:
-    """Agreed articles, the best few by meaning, single-model articles, the second pass's, the
-    chat's own hits and the rest by meaning, within the character budget (`shown`)."""
+    """Agreed articles, close STF/STJ precedents, the best few by meaning, single-model
+    articles, the second pass's, the chat's own hits and the rest by meaning, within the
+    character budget (`shown`)."""
     meaning = list(self._meaning(question))
+    cases = list(self._precedents(question))
     if not openrouter.has_key():
-      return shown([*self._hits(question), *meaning], [*earlier, ("user", question)])
+      return shown([*self._hits(question), *cases, *meaning], [*earlier, ("user", question)])
     text = asked(question, earlier)
     first = self._fetched(self.named(text))
     listed = "\n".join(f"- {hit.name}, art. {hit.number}" for hit, _ in first) or "- nenhum"
     more = self._fetched(self.named(f"{text}\n\nArtigos encontrados:\n{listed}", AGAIN))
-    ordered = [hit for hit, votes in first if votes > 1] + meaning[:MEANING_FIRST]
+    ordered = [hit for hit, votes in first if votes > 1] + cases + meaning[:MEANING_FIRST]
     ordered += [hit for hit, votes in first if votes == 1]
     ordered += [hit for hit, votes in more if votes > 1] + [
       hit for hit, votes in more if votes == 1
@@ -317,7 +323,9 @@ def main(argv: Sequence[str] = sys.argv[1:]) -> int:
   an argument names another output file under the data folder."""
   data = load_settings().data_dir
   target = data / (argv[0] if argv else NAMED_PROMPTS)
-  finder = NamedSearch(data, chat_hits(data), data / "lab/named-search", meaning_hits(data))
+  finder = NamedSearch(
+    data, chat_hits(data), data / "lab/named-search", meaning_hits(data), precedents.lookup(data)
+  )
   rows = [
     prompt_row(item, finder.hits(item.messages[-1][1], item.messages[:-1]))
     for item in read(data / TARGET)

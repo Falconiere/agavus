@@ -14,7 +14,7 @@ from agavus.model.named_search import (
   ranked,
   shown,
 )
-from agavus.model.sft_context import CONTEXT_CHARS, with_context
+from agavus.model.sft_context import CONTEXT_CHARS, WHOLE, with_context
 
 CC, LMP = "Lei 10.406/2002", "Lei 11.340/2006"
 
@@ -65,3 +65,11 @@ def test_excerpts_fit_the_character_budget_each_article_once() -> None:
   assert all(hit.text == long[:SHORT] + "…" for hit in kept[FULL:])
   assert CHARS - SHORT - len(name) * 2 < len(with_context("Pergunta?", kept)) <= CHARS
   assert shown(hits, [("user", "x" * CHARS)]) == []
+
+
+def test_two_precedents_are_kept_apart_and_labeled_by_name() -> None:
+  first = Hit("https://scon.stj.jus.br/542", "STJ, Súmula 542", WHOLE, "A ação penal é pública.")
+  second = Hit("https://scon.stj.jus.br/536", "STJ, Súmula 536", WHOLE, "Não cabe transação.")
+  kept = shown([first, second, first])
+  assert [hit.name for hit in kept] == ["STJ, Súmula 542", "STJ, Súmula 536"]
+  assert "[2] STJ, Súmula 536:\nNão cabe transação." in with_context("Cabe?", kept)

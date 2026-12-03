@@ -12,7 +12,7 @@ finds the closest ones for a question. A precedent only joins the excerpts when 
 import json
 import re
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import cast
 
@@ -86,6 +86,15 @@ def nearest(table: Table, encoder: IndexEncoder, question: str, limit: int = LIM
     }:
       hits[root] = Hit(root.split("#")[0], label, WHOLE, str(row["text"]))
   return list(hits.values())[:limit]
+
+
+def lookup(data: Path) -> Callable[[str], list[Hit]]:
+  """The close precedents for a question, from the research index; none without the encoder."""
+  encoder = research.index_encoder(data)
+  if encoder is None:
+    return lambda _: []
+  table = research.encoder_table(data, encoder)
+  return lambda question: nearest(table, encoder, question[:2000])
 
 
 def index(data: Path) -> int:
