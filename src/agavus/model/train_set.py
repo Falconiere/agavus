@@ -14,6 +14,8 @@ Epoch 1 trained on general Portuguese only and lost law citations against base G
 - teacher answers to the owner's case questions of the `train` split, which apply the law to
   the facts and cite only the excerpts shown (`python -m agavus.model.case answers`; v2 only
   quoted, v2.1 cited articles it never showed, docs/evals.md);
+- defence dialogues: the accused or the father asks about those situations and Agathe defends
+  him from the excerpts shown (`python -m agavus.model.case defense`, the owner's purpose);
 - one general Portuguese conversation per `GENERAL_EVERY` legal ones, so fluency holds.
 
   python -m agavus.model.train_set   # writes <data_dir>/lab/sft/v2.2/train.jsonl and manifest.json
@@ -41,6 +43,7 @@ TARGET = Path("lab/sft/v2.2")
 GENERAL = Path("phase1/data/sft_general_slice_clean.jsonl")  # under AGAVUS_FLUENCY_DIR
 OAB = Path("lab/text/oab/oab-dialogues.jsonl")
 CASE = Path("lab/case/answers-shown.jsonl")
+DEFENSE = Path("lab/case/defense.jsonl")
 GENERAL_EVERY = 3  # one general conversation per three legal ones
 SEED = 2
 SOURCE = re.compile(r"\n\nFonte: (?P<name>.+), art\. (?P<number>[\d.]+[º°]?(?:-[A-Z])?)\.?\s*$")
@@ -142,10 +145,11 @@ def mix(legal: list[Messages], general: Sequence[Messages], seed: int) -> list[M
 def build(data: Path, general: Path, hits: Hits) -> tuple[list[Messages], Counter[str]]:
   with closing(research.read_store(data)) as db:
     legal, counts = dialogues(db, hits, SEED)
-  oab, case = _messages(data / OAB), _messages(data / CASE)
-  counts["oab"], counts["case"] = len(oab), len(case)
-  rows = mix([*legal, *oab, *case], _messages(general), SEED)
-  counts["general"] = len(rows) - len(legal) - len(oab) - len(case)
+  oab, case, defense = (_messages(data / path) for path in (OAB, CASE, DEFENSE))
+  counts["oab"], counts["case"], counts["defense"] = len(oab), len(case), len(defense)
+  taught = [*legal, *oab, *case, *defense]
+  rows = mix(taught, _messages(general), SEED)
+  counts["general"] = len(rows) - len(taught)
   return rows, counts
 
 

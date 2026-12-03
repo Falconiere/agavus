@@ -1,5 +1,5 @@
-"""`uv run python -m agavus.model.case prepare|detect|situations|answers|index` — the owner's case,
-redacted, for exam and training.
+"""`uv run python -m agavus.model.case <command>` — the owner's case, redacted, for exam and
+training. Commands: prepare, detect, situations, answers, defense, index.
 
 Everything is written under `<data_dir>/lab/case/` (gitignored); nothing is sent anywhere.
 """
@@ -7,13 +7,14 @@ Everything is written under `<data_dir>/lab/case/` (gitignored); nothing is sent
 import argparse
 import json
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import asdict
 from pathlib import Path
 
 from agavus.config.settings import load_settings
 from agavus.model.baseline_set import case_exam, chat_hits
-from agavus.model.case import answers, names, redact, roles, situations, sources
+from agavus.model.cache_pool import Pool
+from agavus.model.case import answers, defense, names, redact, roles, situations, sources
 from agavus.model.dialogues.review_batch import call
 from agavus.retrieve import research
 
@@ -78,6 +79,12 @@ def generate(out: Path, limit: int, only: str | None = None) -> int:
   return 0
 
 
+def _written(target: Path, dialogues: list[dict[str, object]]) -> Path:
+  """`target` rewritten with one kept dialogue per line."""
+  target.write_text("".join(json.dumps(d, ensure_ascii=False) + "\n" for d in dialogues), "utf-8")
+  return target
+
+
 def answer(data: Path, out: Path, limit: int) -> int:
   """Teacher answers to the first `limit` training-side case questions (cached)."""
   with (out / "situations.jsonl").open(encoding="utf-8") as stream:
@@ -86,10 +93,24 @@ def answer(data: Path, out: Path, limit: int) -> int:
   def report(progress: str) -> None:
     print(f"\rcase answers: {progress}", end="", flush=True)
 
-  kept = answers.run(items, out / answers.FOLDER, call, chat_hits(data), report)
-  target = out / f"{answers.FOLDER}.jsonl"
-  target.write_text("".join(json.dumps(d, ensure_ascii=False) + "\n" for d in kept), "utf-8")
+  pool = Pool(out / answers.FOLDER, report, answers.WORKERS)
+  kept = answers.run(items, pool, call, chat_hits(data), answers.PLAIN)
+  target = _written(out / f"{answers.FOLDER}.jsonl", kept)
   print(f"\nKept {len(kept)} of {len(items)} answered questions -> {target}")
+  return 0
+
+
+def defend(data: Path, out: Path) -> int:
+  """Defence questions and answers for every training-side situation (cached)."""
+  with (out / "situations.jsonl").open(encoding="utf-8") as stream:
+    rows = defense.situations(json.loads(line) for line in stream)
+
+  def report(progress: str) -> None:
+    print(f"\rdefence dialogues: {progress}", end="", flush=True)
+
+  kept = defense.run(rows, out / defense.FOLDER, call, chat_hits(data), report)
+  target = _written(out / f"{defense.FOLDER}.jsonl", kept)
+  print(f"\nKept {len(kept)} defence dialogues from {len(rows)} situations -> {target}")
   return 0
 
 
@@ -117,7 +138,9 @@ def index(data: Path, out: Path) -> int:
 
 def main(argv: Sequence[str] | None = None) -> int:
   parser = argparse.ArgumentParser(prog="python -m agavus.model.case", description=__doc__)
-  parser.add_argument("command", choices=["prepare", "detect", "situations", "answers", "index"])
+  parser.add_argument(
+    "command", choices=["prepare", "detect", "situations", "answers", "defense", "index"]
+  )
   parser.add_argument("--url", default="http://127.0.0.1:8085/v1", help="local model server")
   parser.add_argument("--model", default="", help="model id served there (detect)")
   parser.add_argument(
@@ -129,16 +152,17 @@ def main(argv: Sequence[str] | None = None) -> int:
   if settings.case_dir is None:
     print("Set AGAVUS_CASE_DIR to the private case repository", file=sys.stderr)
     return 2
-  out = settings.data_dir / FOLDER
-  if args.command == "detect":
-    return detect(out, args.url, args.model)
-  if args.command == "situations":
-    return generate(out, args.limit, args.split)
-  if args.command == "answers":
-    return answer(settings.data_dir, out, args.limit)
-  if args.command == "index":
-    return index(settings.data_dir, out)
-  return prepare(settings.case_dir, out)
+  data, case = settings.data_dir, settings.case_dir
+  out = data / FOLDER
+  commands: dict[str, Callable[[], int]] = {
+    "detect": lambda: detect(out, args.url, args.model),
+    "situations": lambda: generate(out, args.limit, args.split),
+    "answers": lambda: answer(data, out, args.limit),
+    "defense": lambda: defend(data, out),
+    "index": lambda: index(data, out),
+    "prepare": lambda: prepare(case, out),
+  }
+  return commands[args.command]()
 
 
 if __name__ == "__main__":

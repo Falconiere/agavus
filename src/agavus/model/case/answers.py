@@ -16,7 +16,7 @@ excerpts, by their exact labels; the applicable laws go to the reviewer alone.
 import json
 import threading
 from collections.abc import Callable, Sequence
-from pathlib import Path
+from dataclasses import dataclass
 
 from agavus.corpus.anonymize import contains_personal_data
 from agavus.model.baseline_set import Item
@@ -50,6 +50,18 @@ REVIEW = (
 type Hits = Callable[[str], Sequence[Hit]]
 
 
+@dataclass(frozen=True)
+class Style:
+  """How the teacher answers and what the reviewer must approve (`defense` adds its own)."""
+
+  answer: str
+  review: str
+  checks: tuple[str, ...]
+
+
+PLAIN = Style(ANSWER, REVIEW, CHECKS)
+
+
 def answer_schema() -> dict[str, object]:
   return {
     "type": "object",
@@ -62,12 +74,12 @@ def answer_schema() -> dict[str, object]:
   }
 
 
-def review_schema() -> dict[str, object]:
-  checks: dict[str, object] = {name: {"type": "boolean"} for name in CHECKS}
+def review_schema(names: tuple[str, ...] = CHECKS) -> dict[str, object]:
+  checks: dict[str, object] = {name: {"type": "boolean"} for name in names}
   return {
     "type": "object",
     "properties": {**checks, "motivo": {"type": "string"}},
-    "required": [*CHECKS, "motivo"],
+    "required": [*names, "motivo"],
     "additionalProperties": False,
   }
 
@@ -93,13 +105,16 @@ def _dropped(text: str, answer: dict[str, object], labels: set[str]) -> str:
   return "" if sources <= labels else "cites an excerpt not shown"
 
 
-def process(item: Item, teacher: str, reviewer: str, call: Call, hits: Hits) -> dict[str, object]:
-  """One question end to end; the record keeps every step for auditing."""
+def process(
+  item: Item, writers: tuple[str, str], call: Call, hits: Hits, style: Style = PLAIN
+) -> dict[str, object]:
+  """One question end to end (teacher, then reviewer); the record keeps every step."""
+  teacher, reviewer = writers
   question = item.messages[-1][1]
   found = hits(question)
   turn = with_context(question, found)
   payload = json.dumps({"mensagem": turn}, ensure_ascii=False)
-  model, answer = ask(call, teacher, ANSWER, payload, answer_schema())
+  model, answer = ask(call, teacher, style.answer, payload, answer_schema())
   text = reply(answer)
   record: dict[str, object] = {"id": item.id, "area": item.area, "teacher": model, "answer": answer}
   if dropped := _dropped(text, answer, {cited(hit) for hit in found}):
@@ -107,15 +122,15 @@ def process(item: Item, teacher: str, reviewer: str, call: Call, hits: Hits) -> 
     return record
   asked = {"mensagem": turn, "leis_aplicaveis": item.reference, "resposta": text}
   check = json.dumps(asked, ensure_ascii=False)
-  review = reviewed(record, call, reviewer, (REVIEW, check), review_schema())
-  if all(review.get(name) is True for name in CHECKS):
+  review = reviewed(record, call, reviewer, (style.review, check), review_schema(style.checks))
+  if all(review.get(name) is True for name in style.checks):
     turns = [{"role": "user", "content": turn}, {"role": "assistant", "content": text}]
     record["dialogue"] = {"messages": turns}
   return record
 
 
 def run(
-  items: list[Item], folder: Path, call: Call, hits: Hits, report: Callable[[str], None]
+  items: list[Item], pool: Pool, call: Call, hits: Hits, style: Style = PLAIN
 ) -> list[dict[str, object]]:
   """Answer uncached questions a few at a time; return every kept dialogue from the cache."""
   lock = threading.Lock()  # the chat search is not thread-safe
@@ -125,8 +140,8 @@ def run(
       return hits(question)
 
   def work(index: int, item: Item) -> dict[str, object]:
-    teacher, reviewer = WRITERS[index % 2], WRITERS[(index + 1) % 2]
-    return process(item, teacher, reviewer, call, searched)
+    writers = WRITERS[index % 2], WRITERS[(index + 1) % 2]
+    return process(item, writers, call, searched, style)
 
-  records = run_cached(items, lambda item: item.id, work, Pool(folder, report, WORKERS))
+  records = run_cached(items, lambda item: item.id, work, pool)
   return [found for record in records if isinstance(found := record.get("dialogue"), dict)]

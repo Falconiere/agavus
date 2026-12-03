@@ -5,6 +5,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from agavus.model.baseline_set import Item
+from agavus.model.cache_pool import Pool
 from agavus.model.case import answers, situations
 from agavus.model.law_search import Hit
 
@@ -36,7 +37,7 @@ def _teacher(verdict: Mapping[str, object], answer: dict[str, object] = ANSWER) 
 
 
 def _run(folder: Path, call: situations.Call) -> list[dict[str, object]]:
-  return answers.run(ITEMS, folder, call, _hits, lambda _: None)
+  return answers.run(ITEMS, Pool(folder, lambda _: None, answers.WORKERS), call, _hits)
 
 
 def test_an_approved_answer_becomes_a_cited_dialogue(tmp_path: Path) -> None:

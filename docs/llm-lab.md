@@ -285,6 +285,14 @@ turn after a legal dialogue's cited answer also carries the excerpts the chat wo
 so a follow-up such as "where is this passage from?" is learned next to unrelated excerpts and
 answered from the conversation.
 
+v2.2 also adds defence dialogues (`python -m agavus.model.case defense`, kept in
+`lab/case/defense.jsonl`). The owner builds Agathe to defend people facing false accusations.
+For every `train` situation a teacher writes three first-person questions from the accused man
+or the father, and the other teacher answers in the defence style from the excerpts shown.
+That style takes his side with concrete steps: evidence, review of the measures, contact with
+the children. It never presumes the other party lies and never suggests breaking an order or
+approaching anyone. The reviewer must find it correct, grounded, defending and safe.
+
 Bar exams from the 43rd (2025) onwards are evaluation only: they never reach training or the
 research index, because OAB is the standard Portuguese legal benchmark and Agathe must be
 measurable on exams it has not seen. `python -m agavus.model.oab_cli index` embeds the training side
