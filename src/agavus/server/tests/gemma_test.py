@@ -1,0 +1,38 @@
+"""Agathe's GPU answers: the excerpts ride on the last turn and the stream becomes chat text."""
+
+import json
+
+from agavus.model.law_search import Hit
+from agavus.server.gemma import HISTORY, SYSTEM, deltas, request
+
+LMP = "Lei nº 11.340, de 7 de agosto de 2006"
+PROMPT_TOKENS = 2609
+REVIEW = Hit("lmp, art. 19", LMP, "19", "Art. 19. As medidas protetivas de urgência poderão…")
+
+
+def _search(question: str) -> list[Hit]:
+  assert question == "Como revogar a medida?"
+  return [REVIEW]
+
+
+def test_the_last_turn_carries_the_excerpts_and_old_turns_are_trimmed() -> None:
+  earlier = [("user", f"pergunta {n}") if n % 2 == 0 else ("assistant", "ok") for n in range(10)]
+  messages, shown = request([*earlier, ("user", "Como revogar a medida?")], _search)
+  assert messages[0] == {"role": "system", "content": SYSTEM} and shown == [REVIEW]
+  assert len(messages) == 1 + HISTORY + 1 and messages[1]["content"] == "pergunta 4"
+  last = messages[-1]["content"]
+  assert last.startswith(f"[1] {LMP}, art. 19:\n") and last.endswith("Como revogar a medida?")
+
+
+def test_stream_events_become_text_pieces_and_usage() -> None:
+  events = [
+    {"choices": [{"delta": {"role": "assistant"}}]},
+    {"choices": [{"delta": {"content": "Pelo art. 19, "}}]},
+    {"choices": [{"delta": {"content": "o juiz pode rever."}}]},
+    {"choices": [], "usage": {"prompt_tokens": PROMPT_TOKENS, "completion_tokens": 9}},
+  ]
+  lines = [f"data: {json.dumps(event)}\n".encode() for event in events]
+  usage: dict[str, int] = {}
+  pieces = list(deltas([*lines, b"\n", b"data: [DONE]\n"], usage))
+  assert pieces == ["Pelo art. 19, ", "o juiz pode rever."]
+  assert usage["prompt_tokens"] == PROMPT_TOKENS

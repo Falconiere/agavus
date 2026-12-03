@@ -1,0 +1,114 @@
+"""Agathe's written answers for the chat: Gemma 4 with Agathe's adapter, served by vLLM on the
+rented GPU behind an OpenAI-compatible endpoint (docs/DESIGN.md §11).
+
+The last user turn carries the excerpts the chat retrieves, in the training format
+(`sft_context.with_context`), so the model sees what it was trained on. Agathe may give an
+opinion and practical ideas, but cites only those excerpts. The reply streams as the chat's
+NDJSON lines: text pieces, then metrics and the excerpts shown as sources.
+"""
+
+import json
+import urllib.request
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from dataclasses import dataclass
+from time import perf_counter
+
+from agavus.model.law_search import Hit
+from agavus.model.sft_context import with_context
+
+# The owner's purpose: a firm advocate for whoever is asking, including people facing false
+# accusations; she never presumes the other party lies nor helps anyone get around a court order.
+SYSTEM = (
+  "Você é Agathe, assistente sobre direito de família e Lei Maria da Penha no Brasil. Responda "
+  "em português claro e direto. Fique do lado de quem pergunta e dê uma opinião firme: explique "
+  "o que os trechos de lei numerados preveem, aplique-os aos fatos e sugira caminhos práticos e "
+  "criativos (que provas reunir, o que pedir ao juiz, a quem recorrer). Se a pessoa é acusada, "
+  "defenda-a com vigor: presunção de inocência, direito de defesa e ao contraditório, "
+  "convivência com os filhos, revisão das medidas e, havendo prova de falsidade, a "
+  "responsabilização de quem acusou falsamente. Nunca presuma que a outra parte mente e nunca "
+  "ajude a descumprir medida protetiva ou a procurar, pressionar ou intimidar alguém: cumprir a "
+  "ordem enquanto a contesta é a defesa mais forte. Cite só artigos desses trechos, nunca de "
+  "memória; se eles não bastam, diga isso. Em risco, indique o 190. Não prometa resultado e "
+  "indique a Defensoria Pública ou a advocacia."
+)
+TEMPERATURE = 0.7  # the owner asked for creative answers; citations stay bound to the excerpts
+MAX_TOKENS = 900
+HISTORY = 6  # earlier turns kept, so excerpts, history and answer fit the server's window
+CONTEXT = 6144  # the server's --max-model-len (data/lab/gpu-session/teacher.py)
+UNAVAILABLE = "O modelo da Agathe não respondeu agora. Tente de novo em instantes."
+type Hits = Callable[[str], Sequence[Hit]]
+
+
+@dataclass(frozen=True)
+class Gemma:
+  """Where Agathe is served and how the chat finds excerpts for a question."""
+
+  url: str  # e.g. http://127.0.0.1:18864, tunneled to the GPU
+  model: str  # served model name: 'agathe' is the adapter, the base names serve Gemma alone
+  hits: Hits
+
+
+def request(turns: Sequence[tuple[str, str]], hits: Hits) -> tuple[list[dict[str, str]], list[Hit]]:
+  """Chat-completion messages (system, recent history, excerpts + question) and the excerpts."""
+  *earlier, (_, question) = turns
+  found = list(hits(question))
+  history = [{"role": role, "content": text} for role, text in earlier[-HISTORY:]]
+  last = {"role": "user", "content": with_context(question, found)}
+  return [{"role": "system", "content": SYSTEM}, *history, last], found
+
+
+def deltas(lines: Iterable[bytes], usage: dict[str, int]) -> Iterator[str]:
+  """Text pieces of an OpenAI-compatible event stream; token usage lands in `usage`."""
+  for raw in lines:
+    line = raw.decode("utf-8").strip()
+    if not line.startswith("data: ") or line == "data: [DONE]":
+      continue
+    event = json.loads(line.removeprefix("data: "))
+    if isinstance(event.get("usage"), dict):
+      usage.update(event["usage"])
+    choices = event.get("choices") or []
+    piece = choices[0].get("delta", {}).get("content") if choices else None
+    if isinstance(piece, str) and piece:
+      yield piece
+
+
+def line(value: dict[str, object]) -> bytes:
+  """One NDJSON line of the chat stream."""
+  return (json.dumps(value, ensure_ascii=False) + "\n").encode()
+
+
+def answer(gemma: Gemma, turns: Sequence[tuple[str, str]]) -> Iterator[bytes]:
+  """Stream Agathe's reply to the last user turn, then metrics and the excerpts shown."""
+  began = perf_counter()
+  messages, found = request(turns, gemma.hits)
+  body = {
+    "model": gemma.model,
+    "messages": messages,
+    "stream": True,
+    "stream_options": {"include_usage": True},
+    "temperature": TEMPERATURE,
+    "max_tokens": MAX_TOKENS,
+  }
+  call = urllib.request.Request(
+    f"{gemma.url}/v1/chat/completions",
+    json.dumps(body, ensure_ascii=False).encode(),
+    {"Content-Type": "application/json"},
+  )
+  sent, usage = "", dict[str, int]()
+  try:
+    with urllib.request.urlopen(call, timeout=180) as stream:
+      for piece in deltas(stream, usage):
+        sent += piece
+        yield line({"text": piece})
+  except (OSError, ValueError):
+    yield line({"text": UNAVAILABLE})
+  metrics = {
+    "seconds": perf_counter() - began,
+    "characters": len(sent),
+    "used": usage.get("prompt_tokens", 0),
+    "capacity": CONTEXT,
+    "generated": True,
+    "model": gemma.model,
+  }
+  sources = [{"name": h.name, "number": h.number, "origin_ref": h.origin_ref} for h in found]
+  yield line({"metrics": metrics, "sources": sources})

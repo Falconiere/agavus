@@ -25,6 +25,9 @@ from agavus.model.sft import ROLES, prompt, render_turns
 from agavus.model.sft_context import NOT_FOUND
 from agavus.model.tokenizer import encode
 from agavus.retrieve.research import PUBLIC, Passage
+from agavus.server.gemma import Gemma
+from agavus.server.gemma import answer as gemma_answer
+from agavus.server.gemma import line as _line
 
 STREAM_HEADERS = [("Content-Type", "application/x-ndjson"), ("Cache-Control", "no-store")]
 MAX_BODY = 1024 * 1024
@@ -93,10 +96,7 @@ class ChatService:
   extractor: Extractor | None
   answerer: Answerer | None
   research: Research | None
-
-
-def _line(value: dict[str, object]) -> bytes:
-  return (json.dumps(value, ensure_ascii=False) + "\n").encode()
+  gemma: Gemma | None = None
 
 
 def _closing(
@@ -450,6 +450,10 @@ def _continue_route(
     request = ACERVO.fullmatch(question.strip())
     if service.research is not None and request:
       return _research_response(service.model, service.research, request[1].strip())
+    if service.gemma is not None:
+      assert isinstance(messages, list)  # chat_prefix validated every turn
+      turns = [(str(m["role"]), str(m["text"])) for m in messages]
+      return gemma_answer(service.gemma, turns)
     return extractive_answer(service.model, prefix, service.extractor, question, service.answerer)
   return continuation(service.model, prefix)
 
@@ -460,14 +464,17 @@ def application(
   *,
   chat: bool = False,
   extractor: Extractor | None = None,
-  answerer: Answerer | None = None,
+  answerer: Answerer | Gemma | None = None,
 ) -> WSGIApplication:
   """Serve checkpoint metadata and newline-delimited replies from the same model.
 
-  A chat-tuned run (`chat`) takes {"messages": [...]} and only quotes the best passage the
-  `extractor` finds for the last question, so it never shows generated answers; without one
-  it raises ValueError. Other runs take {"prefix": "..."} and sample a continuation.
+  A chat-tuned run (`chat`) takes {"messages": [...]}. With `answerer` set to a `Gemma`,
+  Agathe on the GPU writes the answer from the retrieved excerpts (`server.gemma`); otherwise
+  it quotes the best passage the `extractor` finds or the cited answerer's text, and without
+  either it raises ValueError. Other runs take {"prefix": "..."} and sample a continuation.
   """
+  gemma = answerer if isinstance(answerer, Gemma) else None
+  cited = None if isinstance(answerer, Gemma) else answerer
   if chat and extractor is None and answerer is None:
     raise ValueError(NO_EXTRACTOR)
   assets = Path(__file__).with_name("static")
@@ -479,11 +486,11 @@ def application(
     "/fluency.js": (assets / "fluency.js", "text/javascript"),
     "/chat.css": (assets / "chat.css", "text/css"),
   }
-  research = answerer.research if isinstance(answerer, ResearchAnswerer) else None
+  research = cited.research if isinstance(cited, ResearchAnswerer) else None
   info = _line(
     {
-      "name": name,
-      "parameters": model.size(),
+      "name": name if gemma is None else f"Gemma 4 12B · {gemma.model}",
+      "parameters": model.size() if gemma is None else None,
       "context": model.config.context,
       "chat": chat,
       "research": chat and research is not None,
@@ -493,7 +500,7 @@ def application(
       ],
     }
   )
-  service = ChatService(model, chat, extractor, answerer, research)
+  service = ChatService(model, chat, extractor, cited, research, gemma)
 
   def handle(env: WSGIEnvironment, respond: StartResponse) -> Iterable[bytes]:
     headers = [("Content-Type", "application/json"), ("Cache-Control", "no-store")]

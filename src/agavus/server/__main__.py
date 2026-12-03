@@ -16,6 +16,7 @@ from agavus.classify.router import QueryRouter
 from agavus.classify.router_store import ensure_router
 from agavus.config.settings import load_settings
 from agavus.corpus.storage import CorpusStorage
+from agavus.model.baseline_set import chat_hits
 from agavus.model.bundle import BUNDLE_FILE
 from agavus.model.chat_search import load_extractor
 from agavus.model.checkpoint import load_checkpoint
@@ -26,6 +27,7 @@ from agavus.model.tokenizer import TOKENIZER_FILE
 from agavus.retrieve.encoder import IndexEncoder, load_encoder
 from agavus.retrieve.research import FOLDER, Passage, encoder_table, nearest
 from agavus.server.api import application
+from agavus.server.gemma import Gemma
 
 
 class LocalServer(ThreadingMixIn, WSGIServer):
@@ -81,6 +83,10 @@ def serve(arguments: Sequence[str]) -> int:
   parser.add_argument(
     "--bundle", type=Path, default=data_dir / BUNDLE_FILE, help="pacote de textos do checkpoint"
   )
+  parser.add_argument(
+    "--gemma", metavar="URL", help="Agathe no GPU (vLLM, ex.: http://127.0.0.1:18864)"
+  )
+  parser.add_argument("--gemma-model", default="agathe", help="modelo servido (padrão: agathe)")
   options = parser.parse_args(arguments)
   run: Path = options.pilot or options.run
   torch.set_num_threads(THREADS)
@@ -97,13 +103,14 @@ def serve(arguments: Sequence[str]) -> int:
   db: Path = options.search
   extractor = load_extractor(data_dir, db) if chat and db.is_file() else None
   answerer = product_answerer(data_dir) if chat else None
+  gemma = Gemma(options.gemma, options.gemma_model, chat_hits(data_dir)) if options.gemma else None
   try:
     app = application(
       model,
       run.resolve().name,
       chat=chat,
       extractor=extractor,
-      answerer=answerer,
+      answerer=gemma or answerer,
     )
   except ValueError as error:
     parser.exit(1, f"{error}\n")

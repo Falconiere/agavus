@@ -251,7 +251,7 @@ try {
   model = await response.json();
   researchButton.hidden = !model.research;
   $("#checkpoint").textContent = model.name;
-  $("#parameters").textContent = format.format(model.parameters);
+  $("#parameters").textContent = model.parameters == null ? "—" : format.format(model.parameters);
   $("#mode-note").textContent = model.chat ? "Consulta com fontes oficiais." : "Continuação de texto.";
   render();
 } catch {
