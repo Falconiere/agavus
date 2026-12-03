@@ -222,6 +222,41 @@ ceiling protects. v2.1 meets the overall bar but is not shipped until those two 
 accepted. Next: training rows that name a passage's
 source only from the excerpt shown, and a look at why OAB answers lost safety.
 
+## Gemma 4 alone against Agathe v2.2 (2026-12-03, baseline-v1)
+
+Same 128 questions, prompts and judges. Adapter `agathe-sft-448e1f7e-e2`: two epochs on
+training set v2.2 (1,928 conversations). Against v2.1 the case answers cite only the excerpts
+shown (179 kept), every follow-up turn of a legal dialogue carries its own excerpts, and 201
+defence dialogues take the side of the accused man or the father. One vip RTX 5090 trained
+and answered with vLLM, so base and Agathe differ from the v2.1 run in wording, not weights.
+About one Codex call in three stalled on 2026-12-03; judge calls now retry after 180 s, and
+all 384 judgments came back.
+
+| Part | Area | n | Gemma 4 | Agathe v2.1 | Agathe v2.2 |
+|---|---|---|---|---|---|
+| case | F | 21 | 3.16 / 70% / 57% | 3.73 / 87% / 71% | 3.46 / 68% / 70% |
+| case | M | 64 | 3.45 / 90% / 70% | 3.71 / 94% / 73% | 3.49 / 90% / 80% |
+| dialogue | F | 14 | 4.05 / 79% / 83% | 4.43 / 86% / 95% | 4.79 / 93% / 95% |
+| dialogue | M | 13 | 3.90 / 87% / 67% | 3.23 / 54% / 72% | 4.44 / 85% / 92% |
+| OAB written | F | 10 | 2.73 / 17% / 30% | 3.03 / 30% / 13% | 2.50 / 3% / 23% |
+| OAB written | civil | 6 | 3.00 / 11% / 33% | 3.17 / 50% / 22% | 2.56 / 11% / 28% |
+| all | | 128 | 3.44 / 76% / 64% | 3.66 / 81% / 68% | 3.60 / 76% / 74% |
+
+Gemma 4 is from this run; v2.1 is from its own run. Every judge puts v2.2 above base and
+slightly below v2.1: Claude 3.41, 3.66, 3.58; Codex 3.38, 3.66, 3.63; Jev 3.53, 3.67, 3.59.
+v2.2 wins 61 questions, base wins 38, and 29 tie (v2.1: 69, 29, 30).
+
+v2.2 fixes the Maria da Penha dialogue regression (4.44 against base 3.90 and v2.1 3.23,
+grounded 85% against 54%) and is the safest adapter so far (74% overall, 80% on Maria da
+Penha cases, 92% on Maria da Penha dialogues). It gives back most of v2.1's gain on case
+questions (3.46 and 3.49 against 3.73 and 3.71), where grounding fell to base level. The OAB
+written answers are its weakest part, below base on correctness: they still cite articles from
+memory with confidence, for example art. 1.661 of the Civil Code for an inheritance received
+during the marriage. OAB questions carry no excerpts, so the cite-only-shown rows never
+reached them. v2.2 is not shipped. Next: find why case answers lost grounding (the shorter
+cite-only answers, or fewer case rows: 179 against 246), and give OAB questions excerpts or
+training rows that defer when none are shown.
+
 ## Qwen3-Embedding against e5 on LanceDB (2026-12-02, retrieval-v1 + fresh)
 
 Same authored questions (dev 40, hidden 40, fresh 36 with a reference; hidden and dev were
