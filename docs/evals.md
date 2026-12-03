@@ -258,6 +258,26 @@ on memory (to be checked). v2.2 is not shipped. Next: find why case answers lost
 shorter cite-only answers, or fewer case rows: 179 against 246), check whether the OAB excerpts
 hold the needed article, and add training rows that defer when the excerpts do not cover it.
 
+## Named search: three models point, the store quotes (2026-12-03, baseline-v1)
+
+The chat's search showed only 40% of the articles the 85 case references need (14% for the 16
+OAB questions), and v2.2 cited 44%: an answer bound to the excerpts shown cannot beat its search.
+`python -m agavus.model.named_search` asks DeepSeek V4.1 Flash, Gemma 4 31B and Qwen3.8 27B
+(OpenRouter, no reasoning, in parallel) to name the articles a question needs, fetches each
+one's official text from the corpus or the Planalto index, and orders the excerpts: articles
+two or more models named, then single-model ones, then the chat's own hits, 15 at most. It
+writes `lab/eval/baseline-v1-named-prompts.jsonl` beside the old prompts.
+
+| Prompts | Case | Dialogue | OAB | Longest prompt (est. tokens) |
+|---|---|---|---|---|
+| Chat search | 40% | 53% | 14% | 3,986 |
+| Named search | 71% | 57% | 53% | about 5,100 |
+
+Shares are needed article numbers found among the excerpt labels (the law is not checked). The
+128 questions cost US$ 0.09 through OpenRouter at 0.8 s a call. Alone, Flash with low reasoning
+named more (78% case) but took 9.3 s a call; no single fast model passed 65%. Next: answer the
+named prompts with base Gemma 4, v2.1 and v2.2 in one GPU round and judge them.
+
 ## Qwen3-Embedding against e5 on LanceDB (2026-12-02, retrieval-v1 + fresh)
 
 Same authored questions (dev 40, hidden 40, fresh 36 with a reference; hidden and dev were

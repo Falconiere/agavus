@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from functools import cache
 from threading import Lock
 
-from openai import OpenAI
+from openai import APIError, OpenAI
 from openai.types.chat import ChatCompletion
 
 from agavus.config.settings import load_settings
@@ -44,6 +44,7 @@ MAX_TOKENS = 4000
 # Flash spends ~3,000 reasoning tokens (23 s) per call at its default; without reasoning it
 # named the needed articles in 0.7 s (2026-12-03), so reasoning is opt-in per call.
 EFFORT = "none"
+Failure = APIError  # timeouts, refused or failed requests; callers skip, never wait
 
 
 @dataclass
@@ -60,6 +61,11 @@ class Usage:
 
 USAGE = Usage()
 _LOCK = Lock()
+
+
+def has_key() -> bool:
+  """Whether OpenRouter calls can be made at all."""
+  return bool(load_settings().openrouter_api_key)
 
 
 @cache
