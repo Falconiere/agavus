@@ -22,6 +22,10 @@ MODELS = {
   "Codex": "gpt-6.2-astra",
 }
 MAX_SCORE = 5
+# A healthy one-turn call answers in 10-60 s; since 2026-12-03 about one Codex call in three
+# stalls with no output and never answers, so a stalled call is retried instead of awaited.
+CALL_TIMEOUT = 180
+CALL_ATTEMPTS = 3
 _QWEN_TOOLS = (
   "read_file",
   "edit",
@@ -320,16 +324,22 @@ def call(
     if judge == "Qwen":
       cmd.append(payload)
     stdin = {"Claude": payload, "Codex": system + "\n" + payload}.get(judge, "")
-    proc = subprocess.run(
-      cmd,
-      input=stdin,
-      text=True,
-      capture_output=True,
-      cwd=folder,
-      env=_cli_env(),
-      timeout=500,
-      check=True,
-    )
+    for attempt in range(1, CALL_ATTEMPTS + 1):
+      try:
+        proc = subprocess.run(
+          cmd,
+          input=stdin,
+          text=True,
+          capture_output=True,
+          cwd=folder,
+          env=_cli_env(),
+          timeout=CALL_TIMEOUT,
+          check=True,
+        )
+        break
+      except subprocess.TimeoutExpired:
+        if attempt == CALL_ATTEMPTS:
+          raise
     raw = (Path(folder) / "answer.json").read_text() if judge == "Codex" else proc.stdout
   return envelope(judge, raw, model)
 
