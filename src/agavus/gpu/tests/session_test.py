@@ -16,6 +16,7 @@ from agavus.gpu.session import (
   StageError,
   _connect,
   _poll_patiently,
+  _stages,
   _training_message,
   _wait,
   gpu_lines,
@@ -148,3 +149,22 @@ def test_following_rides_out_short_ssh_drops(tmp_path: Path) -> None:
   ctx.box = _flaky(SSH_RETRIES)
   with pytest.raises(BoxError):
     _poll_patiently(ctx, "r")
+
+
+def test_only_the_needed_adapter_moves_to_and_from_the_disk_checksum_verified() -> None:
+  path = remote.adapter_path("agathe-sft-448e1f7e-e2")
+  assert path == "agavus/fluency-runs/agathe-sft-448e1f7e-e2/adapter"
+  pull, push = remote.disk_pull(path), remote.disk_push(path)
+  assert f'"DISCO:$DISK_BUCKET/{path}" /workspace/disco/{path}' in pull
+  assert f'/workspace/disco/{path} "DISCO:$DISK_BUCKET/{path}"' in push
+  for command in (pull, push):
+    assert "rclone check" in command and "--checksum" in command
+    assert "pkill -CONT -x rclone" in command  # the provider's own copy always resumes
+    assert "echo $" not in command and "cat /etc" not in command  # credentials never printed
+
+
+def test_a_session_completes_even_when_its_machine_is_already_gone(tmp_path: Path) -> None:
+  ctx = _context(tmp_path)
+  ctx.box = box_at("127.0.0.1", 9, "root")  # nothing listens: like a deleted machine
+  steps = (("finish", "Finishing", lambda _: ("Done. Machine deleted", False)),)
+  assert _stages(ctx, steps) == 0 and ctx.tracker.state == "complete"

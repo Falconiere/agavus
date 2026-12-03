@@ -111,3 +111,13 @@ message, GPU, cost, training numbers, loss history and `log`, the newest 300 lin
 the machine every 5 seconds. On the machine it appends `=== stage` lines to
 `/workspace/local/session.log`. `uv run python -m agavus.status` shows the session live; see
 [status.md](status.md) for the file contract.
+
+### The training disk: only what a run needs (2026-12-03)
+
+GPU Brasil copies the whole `agavus-training` disk (tens of GB) onto a new machine before it
+reports `pronto`; from Oslo that ran at 7 MB/s with checksum failures. The session no longer
+waits for it. `connect` continues as soon as the disk's bucket is reachable (the rclone remote
+and credentials the provider installs, never printed). Scoring or continuing pulls only the
+adapter it needs (`remote.disk_pull`), and training pushes its run folder back
+(`remote.disk_push`); both pause the provider's own copy meanwhile and verify every file with
+`rclone check`. The provider's full copy goes on in the background.

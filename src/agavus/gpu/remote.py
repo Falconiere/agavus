@@ -9,7 +9,14 @@ MODEL_DIR = f"{ROOT}/models/gemma-4-12b-it-bf16"
 # SHA-256 of model.safetensors, verified on 2026-12-01 (Hugging Face's own content hash).
 MODEL_SHA256 = "5a84cb313260ac447237b890387116dfa8682e49a6b44bc585ae8353abbff18d"
 DISK_STATE = "/workspace/disco.estado"
-DISK_RUNS = "/workspace/disco/agavus/fluency-runs"
+DISK = "/workspace/disco"
+DISK_RUNS = f"{DISK}/agavus/fluency-runs"
+# The provider copies the whole disk (tens of GB) before it reports 'pronto'; from Oslo that
+# ran at 7 MB/s with checksum failures (2026-12-03). A session needs one adapter, so it moves
+# exactly that, straight to and from the disk's bucket with the rclone remote and credentials
+# the provider installs on the machine (never printed), and verifies it with `rclone check`.
+_BUCKET = '. /etc/gpubr-disk.env 2>/dev/null && test -n "$DISK_BUCKET"'
+DISK_REACHABLE = f"{_BUCKET} && command -v rclone >/dev/null && echo yes || echo no"
 
 # The disk sync starves the network while big downloads run (RUNLOG 2026-11-30): pause it,
 # always resume it.
@@ -77,6 +84,30 @@ def train_status(run: str, offset: int) -> str:
   )
 
 
+def adapter_path(run: str) -> str:
+  """A run's adapter folder relative to the disk's root (the same path in its bucket)."""
+  return f"{DISK_RUNS.removeprefix(DISK + '/')}/{run}/adapter"
+
+
+def _transfer(source: str, target: str) -> str:
+  # The provider's own full copy is paused meanwhile, and always resumed.
+  return (
+    f"set -e; {_BUCKET}; pkill -STOP -x rclone || true; trap 'pkill -CONT -x rclone || true' EXIT; "
+    f"rclone copy {source} {target} --checksum --transfers 8; "
+    f"rclone check {source} {target} --one-way"
+  )
+
+
+def disk_pull(relative: str) -> str:
+  """Copy one folder from the disk's bucket to the machine's disk mount, checksum-verified."""
+  return _transfer(f'"DISCO:$DISK_BUCKET/{relative}"', f"{DISK}/{relative}")
+
+
+def disk_push(relative: str) -> str:
+  """Copy one folder from the machine's disk mount to the disk's bucket, checksum-verified."""
+  return _transfer(f"{DISK}/{relative}", f'"DISCO:$DISK_BUCKET/{relative}"')
+
+
 def restore_adapter(run: str) -> str:
   """Copy a finished run's adapter back from the training disk when the machine lacks it."""
   local, saved = f"{run_dir(run)}/adapter", f"{DISK_RUNS}/{run}/adapter"
@@ -129,9 +160,3 @@ def save_adapter(run: str) -> str:
     f"set -e; mkdir -p {DISK_RUNS}/{run}; rm -rf {target}.part; cp -r {source} {target}.part; "
     f"rm -rf {target}; mv {target}.part {target}; cp {run_dir(run)}/DONE {DISK_RUNS}/{run}/"
   )
-
-
-SYNCED = (
-  f"cat {DISK_STATE}; "
-  "find /workspace/disco -type f -newer /workspace/disco.enviado 2>/dev/null | head -n 1"
-)

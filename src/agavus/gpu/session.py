@@ -10,6 +10,7 @@ import re
 import subprocess
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -160,11 +161,14 @@ def _connect(ctx: Context) -> Outcome:
     state = ctx.remote().run(f"cat {remote.DISK_STATE} 2>/dev/null || echo missing").strip()
     if state == "erro":
       raise StageError("the training disk reported an error (disco.estado = erro)")
-    ctx.tracker.note(f"Training disk: {state}")
-    return state if state == "pronto" else None
+    # The session moves only what it needs (remote.disk_pull/push), so a reachable bucket is
+    # enough; the provider's full copy goes on in the background.
+    reachable = ctx.remote().run(remote.DISK_REACHABLE).strip() == "yes"
+    ctx.tracker.note(f"Training disk: {state}{', reachable' if reachable else ''}")
+    return state if state == "pronto" or reachable else None
 
   _wait(ctx, disk, ctx.plan.disk_timeout_minutes, "the training disk")
-  return "Connected; the training disk is ready", False
+  return "Connected; the training disk is reachable", False
 
 
 def _send(ctx: Context, files: tuple[tuple[Path, str], ...]) -> Outcome:
@@ -251,6 +255,19 @@ def _poll_patiently(ctx: Context, run: str) -> str:
   return _poll_training(ctx, run)
 
 
+def _restore(ctx: Context, run: str) -> None:
+  """Put `run`'s adapter on the machine, pulling only that folder from the disk's bucket."""
+  box = ctx.remote()
+  if box.run(remote.adapter_sha(f"{remote.run_dir(run)}/adapter")).strip():
+    return
+  try:
+    ctx.tracker.note(f"Fetching the adapter of {run} from the training disk")
+    box.run(remote.disk_pull(remote.adapter_path(run)), timeout=1800)
+    box.run(remote.restore_adapter(run))
+  except BoxError as error:
+    raise StageError(f"the adapter {run} is missing or failed its checksum") from error
+
+
 def _follow(ctx: Context, start: Callable[[], None], what: str) -> Outcome:
   """Start the run's job unless it is done or running, then follow it to its DONE marker."""
   run = ctx.tracker.run
@@ -259,10 +276,7 @@ def _follow(ctx: Context, start: Callable[[], None], what: str) -> Outcome:
     return f"Already {what} (DONE marker found)", True
   if status == "stopped":
     if ctx.plan.continue_from:
-      try:
-        ctx.remote().run(remote.restore_adapter(ctx.plan.continue_from))
-      except BoxError as error:
-        raise StageError(f"the adapter {ctx.plan.continue_from} is missing") from error
+      _restore(ctx, ctx.plan.continue_from)
     start()
   polls = 0
   while (status := _poll_patiently(ctx, run)) != "done":
@@ -291,14 +305,12 @@ def _fetch(ctx: Context) -> Outcome:
     raise StageError("the trained adapter is missing on the machine")
   if source != saved:
     box.run(remote.save_adapter(run), timeout=900)
-
-  def synced() -> str | None:
-    lines = box.run(remote.SYNCED).strip().splitlines()
-    ctx.tracker.note("Waiting for the training disk to upload the adapter")
-    return "synced" if lines == ["pronto"] else None
-
-  _wait(ctx, synced, 30, "the training disk to finish uploading")
-  return f"Adapter on the training disk (sha256 {source[:12]}…)", source == saved
+  ctx.tracker.note("Uploading the adapter to the training disk (checksum-verified)")
+  try:
+    box.run(remote.disk_push(remote.adapter_path(run).removesuffix("/adapter")), timeout=1800)
+  except BoxError as error:
+    raise StageError("the adapter did not reach the training disk intact") from error
+  return f"Adapter on the training disk (sha256 {source[:12]}…)", False
 
 
 def _cost(ctx: Context) -> None:
@@ -427,6 +439,9 @@ def _stages(ctx: Context, steps: tuple[Step, ...]) -> int:
       return 1
     tracker.finish(key, detail, skipped=skipped)
     if ctx.box is not None:
-      ctx.box.log(f"=== stage {key}: {detail}")
+      # The finish stage may have deleted the machine; a lost log line must not keep the
+      # session 'running' forever (the dashboard then reports it stopped, 2026-12-03).
+      with suppress(BoxError):
+        ctx.box.log(f"=== stage {key}: {detail}")
   tracker.complete(tracker.message)
   return 0
