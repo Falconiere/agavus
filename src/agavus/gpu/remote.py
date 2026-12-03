@@ -3,6 +3,7 @@
 ROOT = "/workspace/local"
 WORK = f"{ROOT}/agathe"
 VENV = f"{ROOT}/venv/bin/python"
+VLLM = f"{ROOT}/vllm-venv/bin/python"  # scoring and the teacher; its torch differs from training's
 MODEL_REPO = "google/gemma-4-12B-it"
 MODEL_DIR = f"{ROOT}/models/gemma-4-12b-it-bf16"
 # SHA-256 of model.safetensors, verified on 2026-12-01 (Hugging Face's own content hash).
@@ -17,7 +18,8 @@ _UV = f'export PATH="$HOME/.local/bin:$PATH" UV_CACHE_DIR={ROOT}/uv-cache HF_HOM
 
 READY_CHECK = (
   f"{VENV} -c 'import torch, trl, peft, bitsandbytes; "
-  "assert torch.cuda.is_available(); print(torch.cuda.get_device_name())'"
+  "assert torch.cuda.is_available(); print(torch.cuda.get_device_name())' && "
+  f"{VLLM} -c 'import vllm' 2>/dev/null"
 )
 
 SETUP = (
@@ -29,6 +31,8 @@ SETUP = (
   + f"uv pip install -q -p {VENV} --index-url https://download.pytorch.org/whl/cu128 "
   + "--extra-index-url https://pypi.org/simple 'torch>=2.7'; "
   + f"uv pip install -q -p {VENV} transformers trl peft bitsandbytes accelerate datasets; "
+  + f"uv venv -q --allow-existing -p 3.12 {ROOT}/vllm-venv; "
+  + f"uv pip install -q -p {VLLM} vllm; "
   + f'{VENV} -c \'import torch; a = torch.randn(4096, 4096, device="cuda", '
   + 'dtype=torch.bfloat16); assert (a @ a).isfinite().all(); print("matmul ok")\''
 )
@@ -100,8 +104,7 @@ def start_answers(run: str, adapter_run: str) -> str:
   """Answer the baseline prompts in a tmux session, written like a training run's folder."""
   folder = run_dir(run)
   answer = (
-    f"cd {WORK} && HF_HOME={ROOT}/hf PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True "
-    f"{VENV} answer.py --model {MODEL_DIR} "
+    f"cd {WORK} && HF_HOME={ROOT}/hf {VLLM} answer.py --model {MODEL_DIR} "
     f"--adapter {run_dir(adapter_run)}/adapter --prompts data/baseline-prompts.jsonl "
     f"--out {folder}/answers.jsonl >> {folder}/train.log 2>&1"
   )

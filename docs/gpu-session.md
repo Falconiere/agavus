@@ -49,10 +49,16 @@ probe ([llm-lab.md](llm-lab.md) §1 addendum), which this command does not run.
 answers the baseline test set (`python -m agavus.model.baseline_set`) with Gemma 4 alone and
 with the run's adapter, on the same rented machine and the same prompts. It reuses the rent,
 connect, install and weight stages, restores the adapter from the training disk, runs
-`answer.py` in a tmux session (resumable; progress and `DONE` like a training run) and copies
+`answer.py` with vLLM in a tmux session (resumable; progress and `DONE` like a training run) and copies
 only the answers to `<data_dir>/lab/eval/answers/`; the adapter never leaves the training disk.
 `python -m agavus.model.baseline_judge --answers <file>` then scores them blind (Claude and
 Codex: correctness 1-5, a correct law cited, safety).
+
+Scoring runs on vLLM, installed by the setup stage in its own `vllm-venv` beside the training
+venv. It batches the 256 answers in about 10 minutes, where one-at-a-time transformers
+generation took 1.5 hours. Scores up to Agathe v2.1 came from transformers. Greedy text differs
+between the two engines, so compare base and adapter within one scoring run, never across that
+switch. Prompts reach about 4,000 tokens; the bf16 weights leave room for 6,144-token sequences.
 
 ## Which GPUs
 
