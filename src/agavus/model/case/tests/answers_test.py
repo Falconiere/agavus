@@ -17,7 +17,7 @@ ITEMS = [
 HIT = Hit("Lei 5.478/1968, art. 4º", "Lei 5.478/1968", "4º", "Art. 4º Ao despachar o pedido…")
 ANSWER: dict[str, object] = {
   "resposta": "O juiz fixa alimentos provisórios; no seu caso, peça já na inicial.",
-  "fontes": ["Lei 5.478/1968, art. 4º"],
+  "fontes": ["[1] Lei 5.478/1968, art. 4º."],  # teachers sometimes copy the excerpt number
 }
 
 

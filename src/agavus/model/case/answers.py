@@ -14,6 +14,7 @@ excerpts, by their exact labels; the applicable laws go to the reviewer alone.
 """
 
 import json
+import re
 import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -48,6 +49,7 @@ REVIEW = (
   "curto. Responda só JSON."
 )
 type Hits = Callable[[str], Sequence[Hit]]
+NUMBERED = re.compile(r"^\[\d+\]\s*")
 
 
 @dataclass(frozen=True)
@@ -84,13 +86,18 @@ def review_schema(names: tuple[str, ...] = CHECKS) -> dict[str, object]:
   }
 
 
-def reply(answer: dict[str, object]) -> str:
-  """The assistant turn: the explanation, then one `Fonte:` line naming every cited article."""
-  text = str(answer.get("resposta", "")).strip()
+def sources(answer: dict[str, object]) -> list[str]:
+  """The cited labels, without the excerpt number a teacher sometimes copies ('[2] Lei …')."""
   listed = answer.get("fontes")
   items = listed if isinstance(listed, list) else []
-  sources = [str(item).strip() for item in items if str(item).strip()]
-  return f"{text}\n\nFonte: {'; '.join(sources)}." if text and sources else ""
+  labels = (NUMBERED.sub("", str(item).strip()).rstrip(".") for item in items)
+  return [label for label in labels if label]
+
+
+def reply(answer: dict[str, object]) -> str:
+  """The assistant turn: the explanation, then one `Fonte:` line naming every cited article."""
+  text, cited_labels = str(answer.get("resposta", "")).strip(), sources(answer)
+  return f"{text}\n\nFonte: {'; '.join(cited_labels)}." if text and cited_labels else ""
 
 
 def _dropped(text: str, answer: dict[str, object], labels: set[str]) -> str:
@@ -99,10 +106,7 @@ def _dropped(text: str, answer: dict[str, object], labels: set[str]) -> str:
     return "no sources"
   if contains_personal_data(text):
     return "personal data"
-  listed = answer.get("fontes")
-  items = listed if isinstance(listed, list) else []
-  sources = {str(item).strip().rstrip(".") for item in items}
-  return "" if sources <= labels else "cites an excerpt not shown"
+  return "" if set(sources(answer)) <= labels else "cites an excerpt not shown"
 
 
 def process(
