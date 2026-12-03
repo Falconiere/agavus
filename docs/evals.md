@@ -333,6 +333,31 @@ CPC arts. 640, 641, 881 and Civil Code arts. 1.810, 2.008), and the Mac's re-emb
 534 corrected laws (about 31,000 articles at 5 a second) is left for a GPU (`export-statutes`,
 `box-embed`).
 
+## Answers with the named search (2026-12-03, baseline-v1)
+
+Same 128 questions and judges; only the excerpts changed, to `baseline-v1-named-prompts.jsonl`
+(the panel prompt with definitions and procedure, the last four turns and the Planalto
+fallback: 95% case, 83% dialogue, 75% OAB recall). One vip RTX 5090 answered base, v2.1 and
+v2.2 in one rental (adapters pulled straight from the training disk) and deleted itself.
+
+| Prompts | Gemma 4 | Agathe v2.1 | Agathe v2.2 |
+|---|---|---|---|
+| Chat search | 3.44 / 76% / 64% | 3.66 / 81% / 68% | 3.60 / 76% / 74% |
+| Named search | 3.84 / 93% / 74% | 4.02 / 92% / 84% | 3.99 / 91% / 84% |
+
+Grounding rose to 91-93% for every model: the excerpts, not the adapters, held answers back.
+Correctness by judge (base / v2.1 / v2.2): Claude 3.92 / 4.03 / 4.02, Codex 3.73 / 4.03 /
+4.05, Jev 3.87 / 3.99 / 3.91. Against base, v2.1 wins 64 questions and loses 33; v2.2 wins
+72 and loses 33. v2.2 is best on Família cases (3.98, grounded 100%, safe 89%). Both adapters
+answer the OAB questions worse than base (3.2-3.7 against 3.9-4.2, safe 40-56%): general civil
+law is outside their training, and they cite with confidence.
+
+Routing a conversation to Gemma 4 alone when the area router rejects it (`--gemma-base`,
+docs/status.md) sent 8 of the 16 OAB questions and 5 dialogues to base and lifted OAB from 3.46
+to 3.67 with v2.1 (3.38 to 3.60 with v2.2), overall 4.02 to 4.03; the router keeps the family
+OAB questions (property, inheritance) with Agathe. It was not tuned on these questions.
+Training rows that defer when the excerpts lack the rule (`agavus.model.oab_defer`) are next.
+
 ## Qwen3-Embedding against e5 on LanceDB (2026-12-02, retrieval-v1 + fresh)
 
 Same authored questions (dev 40, hidden 40, fresh 36 with a reference; hidden and dev were
