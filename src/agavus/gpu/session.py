@@ -395,7 +395,9 @@ SCORE_TEXT = {
 def score(plan: Plan, data_dir: Path) -> int:
   """Answer the baseline prompts (`plan.data`) with Gemma 4 and the adapter of
   `plan.continue_from`; same rent, reuse and delete rules as training."""
-  name = f"baseline-v1-{plan.continue_from}"
+  # The prompt set names the run ('baseline-v1-prompts' -> 'baseline-v1', 'baseline-v1-named-
+  # prompts' -> 'baseline-v1-named'), so other prompts never reuse or overwrite earlier answers.
+  name = f"{plan.data.stem.removesuffix('-prompts')}-{plan.continue_from}"
   tracker = Tracker(data_dir=data_dir, run=name)
   for row in tracker.stages:
     if row["key"] in SCORE_TEXT:
