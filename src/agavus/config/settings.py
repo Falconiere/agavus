@@ -13,6 +13,7 @@ DATA_DIR_ENV_VAR = "AGAVUS_DATA_DIR"
 DATA_START_ENV_VAR = "AGAVUS_DATA_START"
 DATAJUD_KEY_ENV_VAR = "DATAJUD_API_KEY"
 MARITACA_KEY_ENV_VAR = "MARITACA_API_KEY"
+OPENROUTER_KEY_ENV_VAR = "OPENROUTER_API_KEY"
 FLUENCY_DIR_ENV_VAR = "AGAVUS_FLUENCY_DIR"
 CASE_DIR_ENV_VAR = "AGAVUS_CASE_DIR"
 RESEARCH_ENCODER_ENV_VAR = "AGAVUS_RESEARCH_ENCODER"
@@ -35,6 +36,8 @@ class Settings:
   learned_budget_minutes: float = 120.0
   # Lab teacher for Agathe's chat tuning (docs/llm-lab.md §9.5); never shown in repr.
   maritaca_api_key: str = field(default="", repr=False)
+  # Lab teachers and reviewers served through OpenRouter (docs/llm-lab.md); never shown.
+  openrouter_api_key: str = field(default="", repr=False)
   # pt-BR fluency workspace (docs/llm-lab.md §1 addendum). It lives outside this repo and its
   # path is machine-specific, so it stays unset unless `.env` names it. `agavus.gpu` reads its
   # training data from here unless `--data` is given.
@@ -67,6 +70,7 @@ def load_settings() -> Settings:
     learned_device=os.environ.get("AGAVUS_LEARNED_DEVICE", "auto").strip() or "auto",
     learned_budget_minutes=float(os.environ.get("AGAVUS_LEARNED_BUDGET_MINUTES", "120")),
     maritaca_api_key=os.environ.get(MARITACA_KEY_ENV_VAR, "").strip(),
+    openrouter_api_key=os.environ.get(OPENROUTER_KEY_ENV_VAR, "").strip(),
     fluency_dir=Path(fluency) if fluency else None,
     case_dir=Path(case) if case else None,
     research_encoder=research,

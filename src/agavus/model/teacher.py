@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
+from typing import cast
 
 import httpx
 
@@ -64,6 +65,7 @@ class Teacher:
   pairs: int = 3
   effort: str = "low"
   pause: float = 1.0
+  endpoint: str = ENDPOINT  # any OpenAI-compatible chat-completions URL
 
 
 @dataclass
@@ -74,6 +76,7 @@ class Usage:
   failed: int = 0
   prompt_tokens: int = 0
   completion_tokens: int = 0
+  dollars: float = 0.0  # US$ the server reports per call (OpenRouter `usage.cost`), if any
 
   def reais(self) -> float:
     """Cost at the standard price, in R$."""
@@ -112,19 +115,21 @@ def parse_pairs(content: str) -> list[tuple[str, str]]:
   return kept
 
 
-def ask(teacher: Teacher, body: dict[str, object], usage: Usage) -> str:
-  """The teacher's reply text, retrying transient failures with a growing pause."""
+def reply(teacher: Teacher, body: dict[str, object], usage: Usage) -> dict[str, object]:
+  """The whole chat-completions response, retrying transient failures with a growing pause."""
   for attempt in range(ATTEMPTS):
     try:
       response = teacher.client.post(
-        ENDPOINT, json=body, headers={"Authorization": f"Bearer {teacher.key}"}
+        teacher.endpoint, json=body, headers={"Authorization": f"Bearer {teacher.key}"}
       )
       response.raise_for_status()
-      data = response.json()
+      data = cast(dict[str, object], response.json())
+      spent = cast(dict[str, object], data["usage"])
       usage.calls += 1
-      usage.prompt_tokens += int(data["usage"]["prompt_tokens"])
-      usage.completion_tokens += int(data["usage"]["completion_tokens"])
-      return str(data["choices"][0]["message"]["content"])
+      usage.prompt_tokens += int(cast(int, spent["prompt_tokens"]))
+      usage.completion_tokens += int(cast(int, spent["completion_tokens"]))
+      usage.dollars += float(cast(float, spent.get("cost") or 0.0))
+      return data
     except httpx.HTTPStatusError as error:
       if error.response.status_code < httpx.codes.INTERNAL_SERVER_ERROR and (
         error.response.status_code != httpx.codes.TOO_MANY_REQUESTS
@@ -134,6 +139,17 @@ def ask(teacher: Teacher, body: dict[str, object], usage: Usage) -> str:
       pass
     time.sleep(teacher.pause * 2**attempt)
   raise httpx.TransportError(f"teacher failed {ATTEMPTS} times")
+
+
+def content(data: dict[str, object]) -> str:
+  """The reply text of a chat-completions response."""
+  choices = cast(list[dict[str, dict[str, object]]], data["choices"])
+  return str(choices[0]["message"]["content"])
+
+
+def ask(teacher: Teacher, body: dict[str, object], usage: Usage) -> str:
+  """The teacher's reply text, retrying transient failures with a growing pause."""
+  return content(reply(teacher, body, usage))
 
 
 def teach(

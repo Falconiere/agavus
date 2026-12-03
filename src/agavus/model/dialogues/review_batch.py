@@ -12,6 +12,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory, gettempdir
 
 from agavus.corpus.anonymize import contains_personal_data
+from agavus.model import openrouter
 from agavus.model.federal import save_bytes
 
 MODELS = {
@@ -316,6 +317,8 @@ def call(
   model: str | None = None,
 ) -> tuple[str, str]:
   """One tool-free, one-turn CLI call in an empty folder: (served model, raw final answer)."""
+  if judge in openrouter.MODELS:
+    return openrouter.ask(model or openrouter.MODELS[judge], system, payload, schema)
   with TemporaryDirectory() as folder:
     prompt = Path(folder) / "prompt.txt"
     prompt.write_text(system + "\n" + payload)

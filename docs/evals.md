@@ -252,10 +252,11 @@ Penha cases, 92% on Maria da Penha dialogues). It gives back most of v2.1's gain
 questions (3.46 and 3.49 against 3.73 and 3.71), where grounding fell to base level. The OAB
 written answers are its weakest part, below base on correctness: they still cite articles from
 memory with confidence, for example art. 1.661 of the Civil Code for an inheritance received
-during the marriage. OAB questions carry no excerpts, so the cite-only-shown rows never
-reached them. v2.2 is not shipped. Next: find why case answers lost grounding (the shorter
-cite-only answers, or fewer case rows: 179 against 246), and give OAB questions excerpts or
-training rows that defer when none are shown.
+during the marriage. OAB prompts carry the chat's excerpts like every other item, so the
+likely cause is that those excerpts miss the article the question needs and Agathe falls back
+on memory (to be checked). v2.2 is not shipped. Next: find why case answers lost grounding (the
+shorter cite-only answers, or fewer case rows: 179 against 246), check whether the OAB excerpts
+hold the needed article, and add training rows that defer when the excerpts do not cover it.
 
 ## Qwen3-Embedding against e5 on LanceDB (2026-12-02, retrieval-v1 + fresh)
 

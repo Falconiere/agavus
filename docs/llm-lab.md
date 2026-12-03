@@ -803,6 +803,16 @@ record that a mandatory abstention or an official quote sounds formal. The repor
 inconclusive cases and pending cases separately. A perfect score describes this
 automated examination alone.
 
+### OpenRouter teachers (2026-12-03)
+
+The case, defence and OAB teachers and reviewers can run through OpenRouter instead of the
+subscription CLIs: pass `Flash` (DeepSeek V4.1 Flash), `Gemma31` or `Qwen27` wherever a judge
+name goes (`agavus.model.openrouter.MODELS`). Each request asks for the caller's JSON schema,
+skips providers hosted in China and providers that may keep the data, and refuses a reply from
+another model or a China host. Usage and US$ add up in `openrouter.USAGE`. The key comes from
+`OPENROUTER_API_KEY`. Cached results carry a salt of the prompts and models in their file names
+(`cache_pool.Pool.salt`), so a changed prompt or model redoes only its own work.
+
 ### Gemma teacher and Claude reviewer
 
 The student starts from Agathe's own `q-planalto-djen-100m-60k` weights. Gemma 4 writes
