@@ -13,7 +13,6 @@ from agavus.gpu.session import Plan, run, score
 
 DATA = Path("phase1/data/sft_general_slice_clean.jsonl")
 PROMPTS = Path("lab/eval/baseline-v1-prompts.jsonl")
-EPOCH_ONE = "agathe-sft-03c1ee7d-e1"  # the first full epoch (2026-12-01)
 ROOT = Path(__file__).resolve().parents[3]
 
 
@@ -38,7 +37,7 @@ def _parser() -> argparse.ArgumentParser:
     tmux.HERE, action="store_true", help="run in this terminal instead of the tmux session"
   )
   scoring = commands.add_parser("score", help="answer the baseline test set on a rented GPU")
-  scoring.add_argument("--run", default=EPOCH_ONE, help="finished run whose adapter answers")
+  scoring.add_argument("--run", required=True, help="finished run whose adapter answers")
   scoring.add_argument("--prompts", type=Path, help=f"default: <data_dir>/{PROMPTS}")
   for option in ("--max-price", "--disk-timeout"):
     scoring.add_argument(option, type=float, default=12.0 if option == "--max-price" else 45.0)

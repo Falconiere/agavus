@@ -45,7 +45,7 @@ probe ([llm-lab.md](llm-lab.md) §1 addendum), which this command does not run.
 
 ## Scoring a trained adapter
 
-`uv run python -m agavus.gpu score [--run <finished run>] --approve-create --delete-when-done`
+`uv run python -m agavus.gpu score --run <finished run> --approve-create --delete-when-done`
 answers the baseline test set (`python -m agavus.model.baseline_set`) with Gemma 4 alone and
 with the run's adapter, on the same rented machine and the same prompts. It reuses the rent,
 connect, install and weight stages, restores the adapter from the training disk, runs
