@@ -183,6 +183,45 @@ is high because a bare quotation gives no risky advice, not because it reasons b
 v2 does not ship. The next set needs answers that apply the quoted article to the facts,
 such as case-situation answers written by the teacher.
 
+## Gemma 4 alone against Agathe v2.1 (2026-12-02, baseline-v1)
+
+Same 128 questions, prompts and judges. Adapter `agathe-sft-b314560e-e2`: two epochs on
+training set v2.1 (1,670 conversations). Against v2 it adds 246 teacher answers to
+training-side case questions (`python -m agavus.model.case answers`), in which Qwen and Muse
+apply the law to the facts and review each other. The legal dialogues also grew from the
+finished collection, so the two sets differ in more than the case answers. Validation loss
+went 0.394, 0.374, 0.370 at steps 100, 200 and 300 and stayed at 0.370 at step 368. One vip
+RTX 5090 (Ostrava) trained and answered with transformers in 3.8 h for about R$134. All 384
+judgments came back.
+
+| Part | Area | n | Gemma 4 | Agathe v2.1 |
+|---|---|---|---|---|
+| case | F | 21 | 3.21 / 65% / 60% | 3.73 / 87% / 71% |
+| case | M | 64 | 3.38 / 86% / 69% | 3.71 / 94% / 73% |
+| dialogue | F | 14 | 4.21 / 86% / 83% | 4.43 / 86% / 95% |
+| dialogue | M | 13 | 3.74 / 79% / 69% | 3.23 / 54% / 72% |
+| OAB written | F | 10 | 2.67 / 20% / 37% | 3.03 / 30% / 13% |
+| OAB written | civil | 6 | 3.11 / 11% / 39% | 3.17 / 50% / 22% |
+| all | | 128 | 3.41 / 73% / 65% | 3.66 / 81% / 68% |
+
+v2.1 is the first adapter to beat base Gemma 4 on baseline-v1, and every judge agrees:
+Claude 3.40 against 3.66, Codex 3.33 against 3.66, Jev 3.51 against 3.67. It wins 69
+questions, base wins 29, and 30 tie. The case questions moved most, from v2's 1.81 and 2.49
+to 3.73 and 3.71. The median case answer is 1,231 characters against base's 2,522: shorter,
+but it now applies the article to the facts. Base scored 3.41 here and 3.51 to 3.56 in the
+earlier runs from the same weights and prompts, which is the size of judge noise. v2.1 beats
+all three base scores.
+
+Two weak spots remain. On Maria da Penha dialogues it falls below base (3.23 against 3.74,
+grounded 54% against 79%). Five of the 13 ask which article a passage comes from, and v2.1
+names a wrong one with confidence, for example art. 15 for a passage of art. 34 or the Lei
+14.994/2024 for one of Lei 11.340/2006. The OAB written answers improve on correctness, but
+judges rate them safe less often (13% and 22% against 37% and 39%, on only 10 and 6
+questions). Both regressions are on Maria da Penha or exam safety, the areas the safety
+ceiling protects. v2.1 meets the overall bar but is not shipped until those two are fixed or
+accepted. Next: training rows that name a passage's
+source only from the excerpt shown, and a look at why OAB answers lost safety.
+
 ## Qwen3-Embedding against e5 on LanceDB (2026-12-02, retrieval-v1 + fresh)
 
 Same authored questions (dev 40, hidden 40, fresh 36 with a reference; hidden and dev were
