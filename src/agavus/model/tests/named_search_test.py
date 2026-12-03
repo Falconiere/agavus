@@ -1,6 +1,20 @@
 """The panel's named articles: normalized, deduplicated per model, agreed ones first."""
 
-from agavus.model.named_search import asked, law, number, ranked
+from agavus.model.law_search import Hit
+from agavus.model.named_search import (
+  CHARS,
+  CONSTITUTION_URL,
+  FULL,
+  SHORT,
+  asked,
+  canonical,
+  law,
+  law_key,
+  number,
+  ranked,
+  shown,
+)
+from agavus.model.sft_context import CONTEXT_CHARS, with_context
 
 CC, LMP = "Lei 10.406/2002", "Lei 11.340/2006"
 
@@ -29,3 +43,25 @@ def test_a_follow_up_is_asked_with_the_last_turns() -> None:
   text = asked("E se eu descumprir?", earlier)
   assert text.startswith("Conversa até aqui:\nPessoa: Fui afastado de casa.\nAgathe: Pela")
   assert text.endswith("Pergunta atual: E se eu descumprir?")
+
+
+def test_laws_named_by_code_or_name_resolve_to_their_number() -> None:
+  assert canonical("CPC") == "Lei 13.105/2015" and canonical("Código Civil") == CC
+  assert canonical("ECA (Lei 8.069/1990)") == "Lei 8.069/1990"
+  assert canonical("Lei nº 11.340/2006") == LMP
+  assert law_key("Lei nº 10.406, de 10 de janeiro de 2002") == law_key("CC") == "10406"
+  assert law_key("Constituição Federal de 1988") == law_key(CONSTITUTION_URL) == "cf"
+  assert law_key("Decreto-Lei 2.848/1940") == "2848" and law_key("Lei Áurea") == ""
+
+
+def test_excerpts_fit_the_character_budget_each_article_once() -> None:
+  name = "Lei nº 10.406, de 10 de janeiro de 2002"
+  long = "x" * 2_000
+  hits = [Hit(f"cc, art. {n}", name, f"{n}", long) for n in range(1, 60)]
+  twice = Hit("Lei 10.406/2002, art. 1", "Lei 10.406/2002", "1º", "o mesmo artigo")
+  kept = shown([hits[0], twice, *hits[1:]], [("user", "Pergunta?")])
+  assert [hit.number for hit in kept[:2]] == ["1", "2"]  # the corpus copy of art. 1 is dropped
+  assert all(hit.text == long[:CONTEXT_CHARS] + "…" for hit in kept[:FULL])
+  assert all(hit.text == long[:SHORT] + "…" for hit in kept[FULL:])
+  assert CHARS - SHORT - len(name) * 2 < len(with_context("Pergunta?", kept)) <= CHARS
+  assert shown(hits, [("user", "x" * CHARS)]) == []

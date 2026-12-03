@@ -282,6 +282,12 @@ def article(db: Path, origin_ref: str) -> Hit | None:
   return None if row is None else Hit(*row)
 
 
+def law_names(db: Path) -> dict[str, str]:
+  """Each indexed law's url and citable name."""
+  with closing(_connect(db)) as connection:
+    return dict(connection.execute("SELECT url, name FROM articles GROUP BY url").fetchall())
+
+
 def labeled(db: Path, name: str, number: str) -> Hit | None:
   """The indexed row a context label names: law name and article number (EMENTA for ementa)."""
   with closing(_connect(db)) as connection:

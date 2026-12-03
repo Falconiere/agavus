@@ -4,12 +4,12 @@ On baseline-v1 the chat's search showed only 40% of the articles the case refere
 an answer that cites only what it is shown cannot do better (2026-12-03). Asked to name the
 articles, three fast models without reasoning (DeepSeek V4.1 Flash, Gemma 4 31B, Qwen3.8 27B,
 in parallel through OpenRouter) name most of the rest in about 1 s a question, reading the last
-few turns so a follow-up keeps its subject. The models only
-point: every excerpt shown is the official text from the corpus or the Planalto index, so
-citations stay bound to real law. Articles more models agree on come first, then articles a
-single model named, then the chat's own hits, up to `MAX_HITS`: on baseline-v1 that shows 93% of
-the needed case articles (81% before, counted the same way), 83% for dialogues and 56% for OAB.
-Without an OpenRouter key, or when every model fails, the chat's own hits are returned as is.
+few turns so a follow-up keeps its subject; a second round, shown what the first found, names
+what a complete answer still lacks. The models only point: every excerpt shown is the official
+text from the corpus, the Planalto index or the articles the leak check withholds from training,
+so citations stay bound to real law. The research store's search by meaning and the chat's own
+hits fill in. Excerpts are budgeted by characters (`shown`); docs/evals.md has the numbers.
+Without an OpenRouter key, or when every model fails, the chat's and meaning hits are shown.
 """
 
 import hashlib
@@ -17,8 +17,9 @@ import json
 import re
 import sys
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 
 from agavus.config.settings import load_settings
@@ -26,13 +27,29 @@ from agavus.corpus.storage import CorpusStorage
 from agavus.model import openrouter
 from agavus.model.baseline_set import PROMPTS, TARGET, chat_hits, prompt_row, read
 from agavus.model.chat_search import statute_names
-from agavus.model.law_search import Hit, search, unique_hits
+from agavus.model.law_search import (
+  Hit,
+  _folded,
+  labeled,
+  law_names,
+  named_articles,
+  search,
+)
+from agavus.model.planalto import FIXED, SITE, load_withheld
+from agavus.model.sft_context import CONTEXT_CHARS, QUESTION, cited
 from agavus.model.sft_rules import article_number
+from agavus.retrieve import research
 
 PANEL = tuple(openrouter.MODELS.values())
-# 15 excerpts of up to 1,200 characters keep the longest baseline prompt near 5,100 tokens, so a
-# 700-token answer still fits the 6,144-token window (16 reached ~5,400).
-MAX_HITS = 15
+# The whole prompt is budgeted by characters: the longest baseline prompt with 15 excerpts was
+# 17,493 characters (about 5,100 tokens), so a 700-token answer still fits the 6,144-token window.
+# The first FULL excerpts keep up to 1,200 characters and later ones SHORT, so more articles fit
+# (baseline-v1 case 88% -> 92%, OAB 86% -> 89%, 2026-12-03).
+CHARS = 17_500
+FULL = 8
+SHORT = 300
+MEANING = 10  # statute passages the research store's meaning search returns
+MEANING_FIRST = 3  # of those, shown right after the agreed articles (dialogue 93% -> 100%)
 NAMED = 8  # articles each model may name
 # Naming the main article alone missed the ones it depends on (Maria da Penha arts. 5, 7, 19, 20,
 # 24-A); asking for definitions and procedure too raised case recall from 81% to 93% (2026-12-03).
@@ -41,10 +58,23 @@ SYSTEM = (
   f"fundamentam uma resposta completa (até {NAMED}), do mais ao menos importante: o artigo "
   "principal, os que definem os conceitos que ele usa (por exemplo, as formas de violência) e "
   "os que regulam o procedimento (concessão, revisão, prisão, descumprimento e suas "
-  "consequências). Para cada um, dê a lei pelo número oficial (ex.: 'Lei 10.406/2002' para o "
-  "Código Civil, 'Lei 13.105/2015' para o CPC, 'Lei 11.340/2006', 'Decreto-Lei 2.848/1940' para "
-  "o Código Penal) e o número do artigo sem parágrafos (ex.: '1.659', '22'). Responda só JSON."
+  "consequências). "
 )
+FORMAT = (
+  "Para cada um, dê a lei pelo número oficial (ex.: 'Lei 10.406/2002' para o Código Civil, "
+  "'Lei 13.105/2015' para o CPC, 'Lei 11.340/2006', 'Decreto-Lei 2.848/1940' para o Código "
+  "Penal) e o número do artigo sem parágrafos (ex.: '1.659', '22'). Responda só JSON."
+)
+SYSTEM += FORMAT
+# The second pass sees what the first found and names what a complete answer still lacks.
+AGAIN = (
+  "Você é especialista em direito brasileiro. Uma pergunta já tem os artigos de lei listados "
+  f"como encontrados. Liste os que ainda faltam para uma resposta completa (até {NAMED}), do "
+  "mais ao menos importante: as normas de direito material que regem o instituto em discussão, "
+  "as regras de processo e de prova aplicáveis, as garantias constitucionais em jogo e os "
+  "artigos de outras leis a que os encontrados remetem. Não repita os encontrados. "
+) + FORMAT
+
 EARLIER = 4  # earlier turns the panel sees, so a follow-up ("e se ele descumprir?") has a subject
 TURN_CHARS = 600
 SCHEMA: dict[str, object] = {
@@ -64,6 +94,31 @@ SCHEMA: dict[str, object] = {
   "additionalProperties": False,
 }
 NUMBER = re.compile(r"\d[\d.]*(?:-[A-Z])?")
+# Laws the panel and references name by code or abbreviation (accents folded), by number.
+CONSTITUTION = "Constituição Federal"
+CONSTITUTION_URL = SITE + FIXED[0]  # the index names the Constitution by its url
+CODES = {
+  "lindb": "Decreto-Lei 4.657/1942",
+  "lei de introducao as normas do direito brasileiro": "Decreto-Lei 4.657/1942",
+  "codigo de processo civil": "Lei 13.105/2015",
+  "cpc": "Lei 13.105/2015",
+  "codigo de processo penal": "Decreto-Lei 3.689/1941",
+  "cpp": "Decreto-Lei 3.689/1941",
+  "codigo de defesa do consumidor": "Lei 8.078/1990",
+  "cdc": "Lei 8.078/1990",
+  "codigo civil": "Lei 10.406/2002",
+  "cc": "Lei 10.406/2002",
+  "codigo penal": "Decreto-Lei 2.848/1940",
+  "cp": "Decreto-Lei 2.848/1940",
+  "estatuto da crianca e do adolescente": "Lei 8.069/1990",
+  "eca": "Lei 8.069/1990",
+  "lei maria da penha": "Lei 11.340/2006",
+  "constituicao": CONSTITUTION,
+  "cf": CONSTITUTION,
+}
+NUMBERED = r"(?:lei(?: complementar)?|decreto-lei)\s+(?:n\s*[º°o.]*\s*)?(\d{1,3}(?:\.?\d{3})*)"
+LAW_NAME = rf"\b{NUMBERED}|\b({'|'.join(CODES)})\b"
+LAW = re.compile(LAW_NAME)
 NAMED_PROMPTS = Path("lab/eval/baseline-v1-named-prompts.jsonl")
 type Named = list[tuple[str, str]]  # (law, article number) as a model wrote them
 type Turns = Sequence[tuple[str, str]]  # (role, text) before the question
@@ -78,6 +133,21 @@ def number(written: str) -> str:
 def law(written: str) -> str:
   """'Lei nº 11.340/2006' -> 'Lei 11.340/2006', the way the corpus names its statutes."""
   return " ".join(written.replace("nº", "").replace("n.º", "").split())
+
+
+def canonical(written: str) -> str:
+  """'CPC' or 'Código de Processo Civil' -> 'Lei 13.105/2015'; a numbered law as `law` gives it."""
+  found = LAW.search(_folded(" ".join(written.split())))
+  return CODES[found.group(2)] if found and found.group(2) else law(written)
+
+
+def law_key(written: str) -> str:
+  """Which law, written any way: 'Lei nº 10.406, de 10 de janeiro de 2002' or 'CC' -> '10406',
+  the Constitution -> 'cf', unknown -> ''."""
+  found = LAW.search(_folded(canonical(written)))
+  if found is None:
+    return ""
+  return found.group(1).replace(".", "") if found.group(1) else "cf"
 
 
 def asked(question: str, earlier: Turns) -> str:
@@ -100,31 +170,92 @@ def ranked(answers: Sequence[Named]) -> list[tuple[tuple[str, str], int]]:
   return sorted(votes.items(), key=lambda item: (-item[1], best[item[0]]))
 
 
+def article_of(hit: Hit) -> tuple[str, str]:
+  """Which article a hit is, however its source cites it (corpus, index or research store)."""
+  return law_key(hit.name), hit.number.removesuffix("º").replace("º-", "-").replace(".", "")
+
+
+def shown(hits: Iterable[Hit], turns: Turns = ()) -> list[Hit]:
+  """Hits in order, each article once, FULL at up to CONTEXT_CHARS and then SHORT, while the
+  prompt `with_context` writes (with the conversation's `turns`) stays within CHARS."""
+  kept: dict[tuple[str, str], Hit] = {}
+  used = sum(len(text) for _, text in turns) + len(QUESTION)
+  for hit in hits:
+    limit = CONTEXT_CHARS if len(kept) < FULL else SHORT
+    text = hit.text if len(hit.text) <= limit else hit.text[:limit].rstrip() + "…"
+    size = len(f"[{len(kept) + 1}] {cited(hit)}:\n{text}\n\n")
+    if article_of(hit) in kept or used + size > CHARS:
+      continue
+    kept[article_of(hit)] = replace(hit, text=text)
+    used += size
+  return list(kept.values())
+
+
+def meaning_hits(data_dir: Path) -> Callable[[str], list[Hit]]:
+  """The research store's statute search by meaning (curated statutes first, then all Planalto
+  law; `research.nearest`), as hits named like the index's; no hits without the encoder."""
+  encoder = research.index_encoder(data_dir)
+  if encoder is None:
+    return lambda _: []
+  table = research.encoder_table(data_dir, encoder)
+  names = law_names(data_dir / "store/agathe.db")
+  scope = research.Scope(kinds=("statute",), limit=MEANING)
+
+  def find(question: str) -> list[Hit]:
+    found = []
+    for passage in research.nearest(table, encoder, question[:2000], scope):
+      origin = passage.origin.split(" · ", 1)[0]  # fragments: "…, art. 22 · 2"
+      name, _, number = origin.rpartition(", art. ")
+      found.append(Hit(origin, names.get(name, name), number, passage.text))
+    return found
+
+  return find
+
+
+def withheld(data_dir: Path, db: Path) -> dict[tuple[str, str], Hit]:
+  """Articles the leak check keeps out of training and of the index (Código Penal arts. 129 and
+  147-B, CPC art. 497, which quote or echo the exam statutes), by law key and number."""
+  names = law_names(db)
+  found = {}
+  for row in load_withheld(data_dir):
+    name = names.get(row["url"], row["url"])
+    number = article_number(row["origin_ref"], row["text"])
+    found[law_key(name), number] = Hit(row["origin_ref"], name, number, row["text"])
+  return found
+
+
 class NamedSearch:
   """The chat's search plus the articles a panel of models names for the question."""
 
   def __init__(
-    self, data_dir: Path, hits: Callable[[str], Sequence[Hit]], cache: Path | None
+    self,
+    data_dir: Path,
+    hits: Callable[[str], Sequence[Hit]],
+    cache: Path | None,
+    meaning: Callable[[str], Sequence[Hit]] = lambda _: [],
   ) -> None:
     self._db, self._hits, self._cache = data_dir / "store/agathe.db", hits, cache
+    self._meaning = meaning
     self._storage = CorpusStorage(data_dir)
     self._names = statute_names(data_dir)
+    self._domain = {law_key(name): name for name in self._names}
+    self._withheld = withheld(data_dir, self._db)
 
-  def _ask(self, model: str, question: str) -> Named:
+  def _ask(self, model: str, system: str, question: str) -> Named:
     try:
-      _, raw = openrouter.ask(model, SYSTEM, question, SCHEMA)
+      _, raw = openrouter.ask(model, system, question, SCHEMA)
     except (openrouter.Failure, ValueError, RuntimeError):
       return []  # a slow or failed model is skipped, never retried
     return [(str(a["lei"]), str(a["artigo"])) for a in json.loads(raw)["artigos"]]
 
-  def named(self, question: str) -> list[Named]:
+  def named(self, question: str, system: str = SYSTEM) -> list[Named]:
     """Each panel model's articles, cached on disk by question, prompt and panel."""
-    key = hashlib.sha256(json.dumps([question, SYSTEM, PANEL]).encode()).hexdigest()[:24]
+    key = hashlib.sha256(json.dumps([question, system, PANEL]).encode()).hexdigest()[:24]
     path = self._cache / f"{key}.json" if self._cache else None
     if path and path.is_file():
       return [[(a, b) for a, b in named] for named in json.loads(path.read_text())]
     with ThreadPoolExecutor(len(PANEL)) as threads:
-      answers = list(threads.map(lambda model: self._ask(model, question), PANEL))
+      answers = list(threads.map(lambda model: self._ask(model, system, question), PANEL))
     if path and any(answers):
       path.parent.mkdir(parents=True, exist_ok=True)
       path.write_text(json.dumps(answers, ensure_ascii=False))
@@ -133,40 +264,68 @@ class NamedSearch:
   def fetch(self, written_law: str, written_number: str) -> Hit | None:
     """The official text of one named article, from the corpus or else the Planalto index.
 
-    The corpus holds only part of some statutes (the Civil Code's family book), so a miss there
-    falls back to Planalto, which has the rest (OAB civil questions, 2026-12-03)."""
-    if written_law in self._names:
-      url, name = self._names[written_law]
-      for candidate in (written_number, written_number + "º"):
-        document = self._storage.load_text_by_origin_ref(f"{written_law}, art. {candidate}")
+    The law may be written by code ('CPC') and the number without its dot ('1584'). The corpus
+    holds only part of some statutes (the Civil Code's family book), so a miss there falls back
+    to Planalto, which has the rest (OAB civil questions, 2026-12-03)."""
+    named, numbers = canonical(written_law), named_articles(f"art. {written_number}")
+    if not numbers:
+      return None
+    if named == CONSTITUTION:
+      found = (labeled(self._db, CONSTITUTION_URL, number) for number in numbers)
+      return next((hit for hit in found if hit is not None), None)
+    corpus = self._domain.get(law_key(named))
+    if corpus is not None:
+      url, name = self._names[corpus]
+      for candidate in numbers:
+        document = self._storage.load_text_by_origin_ref(f"{corpus}, art. {candidate}")
         if document is not None:
-          found = article_number(document.origin_ref, document.text)
-          return Hit(f"{url}, art. {candidate}", name, found, document.text)
-    hits = search(self._db, f"{written_law} art. {written_number}", 1)
-    same = hits and hits[0].number.rstrip("º").replace(".", "") == written_number.replace(".", "")
-    return hits[0] if same else None
+          found_number = article_number(document.origin_ref, document.text)
+          return Hit(f"{url}, art. {candidate}", name, found_number, document.text)
+    hits = search(self._db, f"{named} art. {numbers[0]}", 1)
+    # Words alone can rank another law's article with the same number first (Lei 6.015 art. 56
+    # missing, Lei 10.257 art. 56 came back): both law and number must match.
+    if hits and hits[0].number in numbers and law_key(hits[0].name) == law_key(named):
+      return hits[0]
+    key = law_key(named)
+    return next((self._withheld[key, n] for n in numbers if (key, n) in self._withheld), None)
+
+  def _fetched(self, answers: Sequence[Named]) -> list[tuple[Hit, int]]:
+    """The panel's articles the store holds, best ranked first, with their votes."""
+    found = [(self.fetch(*pair), votes) for pair, votes in ranked(answers)]
+    return [(hit, votes) for hit, votes in found if hit is not None]
 
   def hits(self, question: str, earlier: Turns = ()) -> list[Hit]:
-    """Agreed articles first, then single-model articles, then the chat's own hits."""
-    answers = self.named(asked(question, earlier)) if openrouter.has_key() else []
-    found = [(self.fetch(*pair), votes) for pair, votes in ranked(answers)]
-    agreed = [hit for hit, votes in found if hit is not None and votes > 1]
-    single = [hit for hit, votes in found if hit is not None and votes == 1]
-    return unique_hits([*agreed, *single, *self._hits(question)])[:MAX_HITS]
+    """Agreed articles, the best few by meaning, single-model articles, the second pass's, the
+    chat's own hits and the rest by meaning, within the character budget (`shown`)."""
+    meaning = list(self._meaning(question))
+    if not openrouter.has_key():
+      return shown([*self._hits(question), *meaning], [*earlier, ("user", question)])
+    text = asked(question, earlier)
+    first = self._fetched(self.named(text))
+    listed = "\n".join(f"- {hit.name}, art. {hit.number}" for hit, _ in first) or "- nenhum"
+    more = self._fetched(self.named(f"{text}\n\nArtigos encontrados:\n{listed}", AGAIN))
+    ordered = [hit for hit, votes in first if votes > 1] + meaning[:MEANING_FIRST]
+    ordered += [hit for hit, votes in first if votes == 1]
+    ordered += [hit for hit, votes in more if votes > 1] + [
+      hit for hit, votes in more if votes == 1
+    ]
+    return shown([*ordered, *self._hits(question), *meaning], [*earlier, ("user", question)])
 
 
-def main() -> int:
-  """Write baseline-v1 prompts whose excerpts come from the named search, beside the old ones."""
+def main(argv: Sequence[str] = sys.argv[1:]) -> int:
+  """Write baseline-v1 prompts whose excerpts come from the named search, beside the old ones;
+  an argument names another output file under the data folder."""
   data = load_settings().data_dir
-  finder = NamedSearch(data, chat_hits(data), data / "lab/named-search")
+  target = data / (argv[0] if argv else NAMED_PROMPTS)
+  finder = NamedSearch(data, chat_hits(data), data / "lab/named-search", meaning_hits(data))
   rows = [
     prompt_row(item, finder.hits(item.messages[-1][1], item.messages[:-1]))
     for item in read(data / TARGET)
   ]
-  with (data / NAMED_PROMPTS).open("w", encoding="utf-8") as out:
+  with target.open("w", encoding="utf-8") as out:
     for row in rows:
       out.write(json.dumps(row, ensure_ascii=False) + "\n")
-  print(f"{len(rows)} prompts -> {data / NAMED_PROMPTS} (old: {data / PROMPTS})")
+  print(f"{len(rows)} prompts -> {target} (old: {data / PROMPTS})")
   print(openrouter.spent())
   return 0
 

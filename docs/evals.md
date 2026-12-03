@@ -284,6 +284,55 @@ four turns (50% to 83%). The
 named more (78% case) but took 9.3 s a call; no single fast model passed 65%. Next: answer the
 named prompts with base Gemma 4, v2.1 and v2.2 in one GPU round and judge them.
 
+### Round 2: store gaps, a second pass, meaning hits, a character budget (2026-12-03)
+
+`python -m agavus.model.named_recall <prompts.jsonl>` now measures every part the same way:
+the articles a reference cites (law first, as case and dialogue references write them, or law
+after, "Art. 497 do CPC", as OAB answers do), found when an excerpt label has the number and,
+where the reference names it, the law (codes and abbreviations resolved: CC, CPC, CF, ECA…).
+Dialogue references quote whole articles; only their source line counts. So the case base is
+292 articles (law checked everywhere), not the 85 references above, and the earlier rows read
+differently. `--retrieval` runs the search on retrieval-v1 dev, hidden and fresh, never used
+here for tuning, and counts questions shown a relevant article.
+
+| Prompts | Case (292) | Dialogue (27) | OAB (36) |
+|---|---|---|---|
+| Chat search | 39% | 56% | 14% |
+| Named search, round 1 (committed) | 81% | 89% | 72% |
+| + fetch reads codes and undotted numbers, law must match | 83% | 85% | 72% |
+| + store fixes (below), 15 excerpts | 82% | 78% | 78% |
+| **Round 2 (second pass, meaning hits, character budget)** | **92%** | **100%** | **89%** |
+
+| Untuned retrieval-v1 (questions shown a relevant article) | Dev (40) | Hidden (40) | Fresh (36) |
+|---|---|---|---|
+| Chat search | 85% | 80% | 97% |
+| Named search, round 1 | 98% | 88% | 94% |
+| **Round 2** | **100%** | **98%** | **100%** |
+
+What changed, all general: (1) `fetch` resolves laws written by code or name and numbers
+written without their dot ("1584" missed the corpus's "1.584"), and a Planalto hit must be of
+the named law (Lei 6.015 art. 56 had come back as Lei 10.257 art. 56). (2) Store: the crawler
+had taken the first consolidated link on a page, storing 534 laws as a law they amend (Lei
+13.146 held Lei 8.213); each law now keeps its own text (149,677 distinct index rows against
+117,831, 132,683 articles), Lei 6.015/1973 was fetched, and the 4,429 articles the training leak
+check drops (Código Penal arts. 129, 147, 147-B; CPC art. 497) are kept under `withheld/` for
+the chat only; `fetch` reads them directly, and `reindex withheld` embeds the 4,102 outside the
+domain statutes with Qwen3 (1,824 so far: about 1.5 a second on the busy Mac, stopped to free the
+store; a rerun skips what is done). (3) A second
+round shows the panel what the first found and asks what a complete answer still lacks. (4)
+The research store's Qwen3 statute search (`research.nearest`, as the server uses) adds hits;
+its best three follow the agreed articles. (5) Excerpts are budgeted by the whole prompt's
+characters (17,500, the old longest prompt) instead of 15: the first 8 keep up to 1,200
+characters, later ones 300, so about 40 articles fit; whether clipped articles still serve the
+answer is for the next GPU round to show. With the more general first prompt alone, longer
+lists (12 articles) or a broader prompt, recall moved within ±3 points and the budget cut
+what more naming found. The second round doubles the calls (US$ 0.14 for 128 questions, about
+1 s more); every experiment in this round cost about US$ 0.8. Still missing: articles no model
+names (CF art. 5º for an urgent order, Código Penal art. 147-B for psychological violence, OAB's
+CPC arts. 640, 641, 881 and Civil Code arts. 1.810, 2.008), and the Mac's re-embedding of the
+534 corrected laws (about 31,000 articles at 5 a second) is left for a GPU (`export-statutes`,
+`box-embed`).
+
 ## Qwen3-Embedding against e5 on LanceDB (2026-12-02, retrieval-v1 + fresh)
 
 Same authored questions (dev 40, hidden 40, fresh 36 with a reference; hidden and dev were
