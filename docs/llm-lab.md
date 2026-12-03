@@ -787,7 +787,7 @@ record that a mandatory abstention or an official quote sounds formal. The repor
 inconclusive cases and pending cases separately. A perfect score describes this
 automated examination alone.
 
-### MacBook Gemma teacher and Claude reviewer
+### Gemma teacher and Claude reviewer
 
 The student starts from Agathe's own `q-planalto-djen-100m-60k` weights. Gemma 4 writes
 Brazilian Portuguese everyday exchanges and variations of family-law and domestic-violence
@@ -797,18 +797,15 @@ come from training families. Claude reviews the synthetic exchange and the publi
 passage for naturalness, adequacy and support. Each numerical score must reach 4/5 and
 support must be true. A score here evaluates a training example.
 
-On the MacBook start MLX with the installed model and keep it bound to loopback.
+Since 2026-12-02 the teacher runs on the rented GPU (`docs/gpu-session.md`), not on the
+MacBook. vLLM serves the bf16 Gemma 4 weights quantized to fp8 on the machine's loopback port
+8085, under the MacBook model path the collection checks and under `gemma-4-12b-it`. The Mac
+mini reaches it on `127.0.0.1:18864` through an SSH tunnel. The teacher and a training or
+scoring run do not fit on the card together, so stop the teacher before either starts.
 
 ```sh
-~/Projects/.venv-agathe/bin/mlx_lm.server \
-  --model ~/Projects/models/gemma-4-12b-it-4bit --host 127.0.0.1 --port 18864 \
-  --chat-template-args '{"enable_thinking":false}'
-```
-
-On the Mac mini, forward that port and use the authenticated Claude CLI.
-
-```sh
-ssh -NT -L 127.0.0.1:18864:127.0.0.1:18864 macbook
+uv run python data/lab/gpu-session/teacher.py        # serve; the tunnel follows it
+uv run python data/lab/gpu-session/teacher.py stop   # free the GPU
 ```
 
 In another terminal, start with one example in each group. Increasing `--per-area`
