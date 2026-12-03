@@ -35,7 +35,10 @@ def test_routing_skips_china_and_data_keepers_and_keeps_one_cache_session() -> N
   provider = fields["provider"]
   assert isinstance(provider, dict)
   assert set(CHINA) <= set(provider["ignore"]) and provider["data_collection"] == "deny"
-  assert fields["reasoning"] == {"effort": "none"}
+  assert fields["reasoning"] == {"effort": "none"} and fields["models"] == [
+    FLASH,
+    "google/gemma-4-31b-it",
+  ]
   assert fields["session_id"] == routing(FLASH, "Responda só JSON.", "low")["session_id"]
   assert fields["session_id"] != routing(FLASH, "Outro prompt.", "none")["session_id"]
 
@@ -44,6 +47,8 @@ def test_the_served_model_and_host_are_checked() -> None:
   assert served(_reply(f"{FLASH}-1017", "Together", "{}"), FLASH) == f"{FLASH}-1017@Together"
   with pytest.raises(ValueError, match="host in China"):
     served(_reply(FLASH, "Baidu", "{}"), FLASH)
+  backup = "google/gemma-4-31b-it"
+  assert served(_reply(backup, "Modal", "{}"), FLASH) == f"{backup}@Modal"  # a listed fallback
   with pytest.raises(ValueError, match="not"):
     served(_reply("qwen/qwen3.8-27b", "Together", "{}"), FLASH)
 

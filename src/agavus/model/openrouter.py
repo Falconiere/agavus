@@ -29,6 +29,14 @@ MODELS = {
   "Gemma31": "google/gemma-4-31b-it",
   "Qwen27": "qwen/qwen3.8-27b",
 }
+# Tried in order when a model errors or is down (OpenRouter's `models` list), in the same call.
+# The Auto Router was measured and not adopted (2026-12-03): it turned reasoning on (14.7 s a
+# call against 0.7-1.3 s) and picks models unpredictably, which breaks the prompt-salted cache.
+BACKUPS = {
+  MODELS["Flash"]: (MODELS["Gemma31"],),
+  MODELS["Gemma31"]: (MODELS["Flash"],),
+  MODELS["Qwen27"]: (MODELS["Flash"],),
+}
 CHINA = ("deepseek", "baidu", "alibaba", "siliconflow")  # provider slugs hosted in China
 TIMEOUT = 45.0
 RETRIES = 1  # only for 429/5xx/connection errors, after `Retry-After`; never for slowness
@@ -75,13 +83,14 @@ def routing(model: str, system: str, effort: str) -> dict[str, object]:
     },
     "reasoning": {"effort": effort},
     "session_id": session,
+    "models": [model, *BACKUPS.get(model, ())],
   }
 
 
 def served(response: ChatCompletion, model: str) -> str:
-  """`model@provider` of a reply; refuses a different model or a host in China."""
+  """`model@provider` of a reply; refuses a model outside the request's list or a China host."""
   host = str((response.model_extra or {}).get("provider", ""))
-  if not response.model.startswith(model):
+  if not any(response.model.startswith(m) for m in (model, *BACKUPS.get(model, ()))):
     raise ValueError(f"OpenRouter served {response.model!r}, not {model!r}")
   if any(slug in host.lower() for slug in CHINA):
     raise ValueError(f"OpenRouter routed to {host!r}, a host in China")
