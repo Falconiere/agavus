@@ -1,4 +1,4 @@
-"""Training set v2 for Agathe on Gemma 4: legal dialogues that cite, plus some general Portuguese.
+"""Training set v2.2 for Agathe on Gemma 4: legal dialogues that cite, plus some general Portuguese.
 
 Epoch 1 trained on general Portuguese only and lost law citations against base Gemma 4
 (docs/evals.md, baseline-v1). This set teaches the chat format the baseline measures:
@@ -6,14 +6,17 @@ Epoch 1 trained on general Portuguese only and lost law citations against base G
   dialogue is kept only when an answer quotes its source article and names it in a
   `Fonte: <law>, art. N` line matching the dialogue's provenance (the citation rule). The user
   turn before that answer carries the law excerpts the chat would show (`ChatSearch`), with
-  the source article placed among them when the search misses it;
+  the source article placed among them when the search misses it. Every later user turn
+  carries the excerpts the chat would show for it too, as the chat and the baseline do: v2.1
+  saw follow-ups bare and, shown unrelated excerpts at test time, named a wrong source;
 - accepted everyday dialogues, as they are;
 - the verified OAB objective-question dialogues (training-side exams only);
 - teacher answers to the owner's case questions of the `train` split, which apply the law to
-  the facts (`python -m agavus.model.case answers`; v2 only quoted, docs/evals.md);
+  the facts and cite only the excerpts shown (`python -m agavus.model.case answers`; v2 only
+  quoted, v2.1 cited articles it never showed, docs/evals.md);
 - one general Portuguese conversation per `GENERAL_EVERY` legal ones, so fluency holds.
 
-  python -m agavus.model.train_set   # writes <data_dir>/lab/sft/v2.1/train.jsonl and manifest.json
+  python -m agavus.model.train_set   # writes <data_dir>/lab/sft/v2.2/train.jsonl and manifest.json
 """
 
 import hashlib
@@ -34,10 +37,10 @@ from agavus.model.law_search import Hit
 from agavus.model.sft_context import with_context
 from agavus.retrieve import research
 
-TARGET = Path("lab/sft/v2.1")
+TARGET = Path("lab/sft/v2.2")
 GENERAL = Path("phase1/data/sft_general_slice_clean.jsonl")  # under AGAVUS_FLUENCY_DIR
 OAB = Path("lab/text/oab/oab-dialogues.jsonl")
-CASE = Path("lab/case/answers.jsonl")
+CASE = Path("lab/case/answers-shown.jsonl")
 GENERAL_EVERY = 3  # one general conversation per three legal ones
 SEED = 2
 SOURCE = re.compile(r"\n\nFonte: (?P<name>.+), art\. (?P<number>[\d.]+[º°]?(?:-[A-Z])?)\.?\s*$")
@@ -77,7 +80,8 @@ def shown(found: Sequence[Hit], own: Hit, chooser: random.Random) -> list[Hit]:
 def legal_messages(
   turns: Sequence[tuple[str, str]], provenance: str, hits: Hits, chooser: random.Random
 ) -> Messages | None:
-  """Chat messages with excerpts in the user turn before the cited answer, or None."""
+  """Chat messages with excerpts in the user turn before the cited answer and in every later
+  user turn, or None."""
   found = cited_turn(turns, provenance)
   if found is None or found[0] == 0:
     return None
@@ -85,6 +89,9 @@ def legal_messages(
   question = turns[index - 1][1]
   rows = [{"role": role, "content": text} for role, text in turns]
   rows[index - 1]["content"] = with_context(question, shown(hits(question), own, chooser))
+  for row in rows[index:]:
+    if row["role"] == "user":
+      row["content"] = with_context(row["content"], hits(row["content"]))
   return rows
 
 

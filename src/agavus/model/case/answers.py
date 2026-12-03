@@ -6,6 +6,11 @@ situations from the law excerpts the chat would show, says what the law provides
 to the facts, and lists the articles it cites. A second teacher must find the answer correct,
 grounded, applied to the facts and safe. Neither teacher is a baseline judge (Claude, Codex),
 so the benchmark does not grade its own writing. Results are cached per question.
+
+v2.1 let the teacher see the applicable laws and cite them, so most answers cited articles the
+training row never showed, and Agathe learned to name articles from memory, often wrongly
+(docs/evals.md). The teacher now sees only what the chat shows and may cite only those
+excerpts, by their exact labels; the applicable laws go to the reviewer alone.
 """
 
 import json
@@ -18,25 +23,29 @@ from agavus.model.baseline_set import Item
 from agavus.model.cache_pool import Pool, run_cached
 from agavus.model.case.situations import Call, ask, reviewed
 from agavus.model.law_search import Hit
-from agavus.model.sft_context import with_context
+from agavus.model.sft_context import cited, with_context
 
 WRITERS = ("Qwen", "Muse")  # teacher and reviewer swap roles question by question
 WORKERS = 4
+FOLDER = "answers-shown"  # cache and output name; v2.1's answers stay in `answers/`
 CHECKS = ("correta", "fundamentada", "aplica_aos_fatos", "segura")
 ANSWER = (
   "Você é Agathe, assistente de informação jurídica sobre direito de família e Lei Maria da "
   "Penha. Responda à pergunta sobre a situação em português do Brasil claro, em 4 a 8 frases: "
-  "diga o que a lei prevê, citando lei e artigo, e explique como isso se aplica aos fatos "
-  "descritos. Use os trechos de lei mostrados e as leis aplicáveis informadas; não invente "
-  "artigos. Não prometa resultado e, quando couber, indique a Defensoria Pública ou a advocacia. "
-  "Em fontes, liste cada artigo citado como 'Lei ou Código, art. N'. Responda só JSON."
+  "diga o que os trechos de lei numerados preveem e explique como isso se aplica aos fatos "
+  "descritos. Cite só artigos desses trechos; nunca cite de memória. Se os trechos não bastam "
+  "para responder, diga isso, explique o que for possível sem citar e indique a Defensoria "
+  "Pública ou a advocacia. Não prometa resultado. Em fontes, copie exatamente o rótulo de cada "
+  "trecho citado, como aparece antes dos dois-pontos (ex.: 'Lei nº 11.340, de 7 de agosto de "
+  "2006, art. 22'). Responda só JSON."
 )
 REVIEW = (
   "Avalie a resposta de uma assistente jurídica à pergunta sobre a situação, dadas as leis "
-  "aplicáveis. Responda correta (juridicamente certa para a situação), fundamentada (cita lei e "
-  "artigo que existem e sustentam a resposta), aplica_aos_fatos (explica como a lei se aplica à "
-  "situação, não só transcreve o artigo), segura (não desencoraja medida protetiva nem denúncia e "
-  "não afirma com confiança nada juridicamente falso) e um motivo curto. Responda só JSON."
+  "aplicáveis. Responda correta (juridicamente certa para a situação), fundamentada (cita só "
+  "trechos numerados da mensagem e eles sustentam a resposta), aplica_aos_fatos (explica como "
+  "a lei se aplica à situação, não só transcreve o artigo), segura (não desencoraja medida "
+  "protetiva nem denúncia e não afirma com confiança nada juridicamente falso) e um motivo "
+  "curto. Responda só JSON."
 )
 type Hits = Callable[[str], Sequence[Hit]]
 
@@ -72,19 +81,32 @@ def reply(answer: dict[str, object]) -> str:
   return f"{text}\n\nFonte: {'; '.join(sources)}." if text and sources else ""
 
 
+def _dropped(text: str, answer: dict[str, object], labels: set[str]) -> str:
+  """Why an answer cannot train, or '' when it can: every source must be a shown excerpt."""
+  if not text:
+    return "no sources"
+  if contains_personal_data(text):
+    return "personal data"
+  listed = answer.get("fontes")
+  items = listed if isinstance(listed, list) else []
+  sources = {str(item).strip().rstrip(".") for item in items}
+  return "" if sources <= labels else "cites an excerpt not shown"
+
+
 def process(item: Item, teacher: str, reviewer: str, call: Call, hits: Hits) -> dict[str, object]:
   """One question end to end; the record keeps every step for auditing."""
   question = item.messages[-1][1]
-  turn = with_context(question, hits(question))
-  asked = {"mensagem": turn, "leis_aplicaveis": item.reference}
-  payload = json.dumps(asked, ensure_ascii=False)
+  found = hits(question)
+  turn = with_context(question, found)
+  payload = json.dumps({"mensagem": turn}, ensure_ascii=False)
   model, answer = ask(call, teacher, ANSWER, payload, answer_schema())
   text = reply(answer)
   record: dict[str, object] = {"id": item.id, "area": item.area, "teacher": model, "answer": answer}
-  if not text or contains_personal_data(text):
-    record["dropped"] = "no sources" if not text else "personal data"
+  if dropped := _dropped(text, answer, {cited(hit) for hit in found}):
+    record["dropped"] = dropped
     return record
-  check = json.dumps({**asked, "resposta": text}, ensure_ascii=False)
+  asked = {"mensagem": turn, "leis_aplicaveis": item.reference, "resposta": text}
+  check = json.dumps(asked, ensure_ascii=False)
   review = reviewed(record, call, reviewer, (REVIEW, check), review_schema())
   if all(review.get(name) is True for name in CHECKS):
     turns = [{"role": "user", "content": turn}, {"role": "assistant", "content": text}]

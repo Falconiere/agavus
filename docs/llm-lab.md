@@ -274,8 +274,16 @@ v2 learned to quote one article and stop, and lost the baseline's case questions
 (docs/evals.md). `python -m agavus.model.case answers --limit N` has Qwen or Muse answer each
 question from the chat's excerpts: what the law provides, how it applies to the facts, and a
 `Fonte:` line listing the cited articles. The other model must find the answer correct,
-grounded, applied to the facts and safe. Neither model is a baseline judge. Kept answers go
-to `lab/case/answers.jsonl`, which `train_set` mixes in with the legal rows.
+grounded, applied to the facts and safe. Neither model is a baseline judge.
+
+Training set v2.2 (`lab/sft/v2.2`) fixes two ways v2.1 learned to name articles it was not
+shown (docs/evals.md). The case teacher no longer sees the applicable laws: it may cite only
+the excerpts in the row, by their exact labels, and an answer listing any other source is
+dropped. Only the reviewer sees the applicable laws. Kept answers go to
+`lab/case/answers-shown.jsonl`; v2.1's stay in `lab/case/answers.jsonl` for audit. Every user
+turn after a legal dialogue's cited answer also carries the excerpts the chat would show for it,
+so a follow-up such as "where is this passage from?" is learned next to unrelated excerpts and
+answered from the conversation.
 
 Bar exams from the 43rd (2025) onwards are evaluation only: they never reach training or the
 research index, because OAB is the standard Portuguese legal benchmark and Agathe must be

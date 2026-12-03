@@ -1,4 +1,4 @@
-"""Case answers keep the chat's excerpts, name their sources and need every review check."""
+"""Case answers keep the chat's excerpts, cite only those and need every review check."""
 
 import json
 from collections.abc import Mapping, Sequence
@@ -48,7 +48,7 @@ def test_an_approved_answer_becomes_a_cited_dialogue(tmp_path: Path) -> None:
   assert row.endswith('peça já na inicial.\\n\\nFonte: Lei 5.478/1968, art. 4º."}]}')
 
 
-def test_one_failed_check_or_no_sources_drops_the_answer(tmp_path: Path) -> None:
+def test_a_failed_check_or_an_unshown_source_drops_the_answer(tmp_path: Path) -> None:
   quoted_only = dict.fromkeys(answers.CHECKS, True) | {
     "aplica_aos_fatos": False,
     "motivo": "só cita",
@@ -56,3 +56,5 @@ def test_one_failed_check_or_no_sources_drops_the_answer(tmp_path: Path) -> None
   assert _run(tmp_path / "review", _teacher(quoted_only)) == []
   approve = dict.fromkeys(answers.CHECKS, True) | {"motivo": "ok"}
   assert _run(tmp_path / "bare", _teacher(approve, {**ANSWER, "fontes": []})) == []
+  unseen = {**ANSWER, "fontes": ["Código Civil, art. 1.694"]}
+  assert _run(tmp_path / "unseen", _teacher(approve, unseen)) == []

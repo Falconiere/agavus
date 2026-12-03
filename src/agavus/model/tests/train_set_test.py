@@ -1,4 +1,4 @@
-"""Training set v2: the citation rule, where the excerpts go, and the held-out dialogues."""
+"""Training set v2.2: the citation rule, where the excerpts go, and the held-out dialogues."""
 
 import json
 import random
@@ -36,6 +36,9 @@ def test_excerpts_go_before_the_cited_answer_and_include_its_article() -> None:
   source_first = [CLARIFY[2], CLARIFY[3], ("user", "Qual artigo?"), ("assistant", "Art. 9º.")]
   rows = legal_messages(source_first, PROVENANCE, _search, random.Random(0))
   assert rows is not None and rows[0]["content"].endswith("Pergunta: Sim, qual é o texto da lei?")
+  follow_up = rows[2]["content"]  # searched like the chat; the source stays in the history
+  assert follow_up.endswith("Pergunta: Qual artigo?") and f"{NAME}, art. 9º:" not in follow_up
+  assert f"{NAME}, art. 22:" in follow_up and rows[3]["content"] == "Art. 9º."
 
 
 def test_an_answer_citing_another_article_is_dropped() -> None:

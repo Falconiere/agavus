@@ -86,8 +86,8 @@ def answer(data: Path, out: Path, limit: int) -> int:
   def report(progress: str) -> None:
     print(f"\rcase answers: {progress}", end="", flush=True)
 
-  kept = answers.run(items, out / "answers", call, chat_hits(data), report)
-  target = out / "answers.jsonl"
+  kept = answers.run(items, out / answers.FOLDER, call, chat_hits(data), report)
+  target = out / f"{answers.FOLDER}.jsonl"
   target.write_text("".join(json.dumps(d, ensure_ascii=False) + "\n" for d in kept), "utf-8")
   print(f"\nKept {len(kept)} of {len(items)} answered questions -> {target}")
   return 0
