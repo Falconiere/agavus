@@ -354,6 +354,14 @@ def panel_search(data: Path, cache: Path | None = None) -> NamedSearch:
   return NamedSearch(data, chat_hits(data), cache, meaning_hits(data), precedents.lookup(data))
 
 
+def lab_search(data: Path, budget: int = CHARS, full: int = CONTEXT_CHARS) -> NamedSearch:
+  """`panel_search` for lab builds: the panel's answers cached on disk, with their own budget
+  (characters in all) and `full` (characters the first excerpts keep)."""
+  finder = panel_search(data, data / "lab/named-search")
+  finder.budget, finder.full = budget, full
+  return finder
+
+
 def main(argv: Sequence[str] = sys.argv[1:]) -> int:
   """Write baseline-v1 prompts whose excerpts come from the named search, beside the old ones;
   an argument names another output file under the data folder."""

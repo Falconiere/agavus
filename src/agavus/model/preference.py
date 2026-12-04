@@ -27,7 +27,7 @@ from typing import cast
 from agavus.config.settings import load_settings
 from agavus.model import openrouter
 from agavus.model.case import situations
-from agavus.model.named_search import NamedSearch, panel_search
+from agavus.model.named_search import NamedSearch, lab_search
 from agavus.model.sft_context import QUESTION, question_of, with_context
 from agavus.model.train_set import CASE, DEFENSE, OAB, OAB_DEFER
 from agavus.model.train_set import TARGET as TRAIN_SET
@@ -219,9 +219,7 @@ _FINDER: list[NamedSearch] = []  # one per worker process, built by `_start`
 
 
 def _start(data: Path) -> None:
-  finder = panel_search(data, data / "lab/named-search")
-  finder.budget = BUDGET
-  _FINDER.append(finder)
+  _FINDER.append(lab_search(data, budget=BUDGET))
 
 
 def _prompt(item: Question) -> str:

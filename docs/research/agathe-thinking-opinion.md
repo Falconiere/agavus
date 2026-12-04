@@ -156,6 +156,14 @@ whether untrained thinking already helps.
    (measure; may need 6,144 or more).
 5. Score with thinking on and off; ship only if it beats v2.3 and the canary holds.
 
+**Round 1b — v2.7, fixes found in the live chat (2026-12-04).** Training contexts are rebuilt
+with whole articles: the meaning search passed article fragments as whole articles (fixed in
+d969fe3), and excerpts keep up to 2,500 characters instead of 1,200. v2.3 rows that only
+transcribe an article ("Art. 19. … Fonte: …", 158 left in v2.6) are dropped when their rewrite
+fails, so Agathe stops answering "explique…" with a bare quote; the teacher is told to explain,
+apply and take a position, never to transcribe. Six of the owner's chat questions
+(`owner-canary-prompts.jsonl`) are scored every round and read.
+
 **Round 2 — rejection sampling from v2.6 (~R$ 30-40).** 4 samples per question with thinking at
 temperature 0.7 (base answers reused), keep the best that pass the same filters and the judges,
 SFT again. Fixes style drift toward the teacher and teaches her own successful reasoning.

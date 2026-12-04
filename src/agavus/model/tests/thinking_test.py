@@ -11,6 +11,7 @@ from agavus.model.thinking import (
   TARGET,
   THINKING,
   approved,
+  bare_quote,
   candidates,
   cited,
   consistent,
@@ -98,11 +99,18 @@ def test_a_trace_needs_every_reviewer_to_find_it_correct_firm_and_fair() -> None
   assert not approved([])
 
 
+def test_a_bare_transcribed_article_is_told_apart_from_an_explanation() -> None:
+  assert bare_quote("Art. 19. As medidas protetivas…\n\nFonte: Lei 11.340/2006, art. 19.")
+  assert not bare_quote(ANSWER)
+  assert not bare_quote("Art. 19 permite pedir a medida; explico como.")
+
+
 def test_the_set_swaps_traced_questions_and_turns_thinking_on(tmp_path: Path) -> None:
   traced = _row(("user", TURN), ("assistant", ANSWER))
   plain = _row(("user", "Oi"), ("assistant", "Olá"))
+  quoted = _row(("user", "Qual é o texto oficial?"), ("assistant", "Art. 19. As medidas… Fonte: x"))
   (tmp_path / BEFORE).mkdir(parents=True)
-  lines = [json.dumps(row, ensure_ascii=False) for row in (traced, plain)]
+  lines = [json.dumps(row, ensure_ascii=False) for row in (traced, plain, quoted)]
   (tmp_path / BEFORE / "train.jsonl").write_text("\n".join(lines) + "\n")
   key = question("v23", [("user", TURN), ("assistant", ANSWER)]).id
   thought = {"role": "assistant", "content": ANSWER, "reasoning": "Questão: contato indireto."}
@@ -114,4 +122,4 @@ def test_the_set_swaps_traced_questions_and_turns_thinking_on(tmp_path: Path) ->
     json.loads(line) for line in (tmp_path / TARGET / "train.jsonl").read_text().splitlines()
   ]
   assert written[0] == {"messages": trace["messages"], "chat_template_kwargs": THINKING}
-  assert written[1] == plain
+  assert written[1:] == [plain]  # the untraced bare quote is dropped

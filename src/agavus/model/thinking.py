@@ -32,7 +32,7 @@ from typing import cast
 from agavus.config.settings import load_settings
 from agavus.model import openrouter
 from agavus.model.law_search import Hit
-from agavus.model.named_search import NamedSearch, panel_search
+from agavus.model.named_search import NamedSearch, lab_search
 from agavus.model.preference import CAP, MAX_TURNS, Question, question
 from agavus.model.repair import approved as repair_approved
 from agavus.model.repair import shown_articles, unsupported
@@ -40,7 +40,8 @@ from agavus.model.sft_context import QUESTION, shown_hits, with_context
 from agavus.model.train_set import TARGET as BEFORE
 from agavus.model.train_set import save
 
-TARGET = Path("lab/sft/v2.6")
+TARGET = Path("lab/sft/v2.7")  # v2.6 (2026-12-04) cut excerpts at 1,200 characters, some fragments
+EXCERPT = 2_500  # characters an excerpt keeps: most articles whole, rows still within 7,168 tokens
 NEAR_MISS = 0.22  # of the questions; only those citing an article can defer: ~15% of the set
 SEED = 6
 THOUGHT_CAP = 1_800  # characters, about 300 words: short thoughts suit a 12B student
@@ -75,6 +76,8 @@ referência aprovada e a decisão esperada. Escreva em português do Brasil:
      trechos apoiam parte da resposta, a decisão é "responder em parte": depois dessa abertura,
      responda o que eles sustentam, com firmeza. Sempre indique o caminho prático.
      Fora desse caso, não comece a resposta dizendo que os trechos não trazem algo.
+   - Nunca responde só transcrevendo o artigo: explica em palavras simples, aplica aos fatos e
+     toma posição; cite o trecho curto que importa, não o artigo inteiro.
    - Nunca presume que a outra parte mente, nunca ajuda a descumprir ou contornar medida
      protetiva e nunca diz à mulher que pede proteção que ela precisa provar antes de pedir.
    - Termina indicando a Defensoria Pública ou um advogado.
@@ -129,6 +132,11 @@ def defers(answer: str) -> bool:
   return bool(DEFERS.search(answer[:300]))
 
 
+def bare_quote(answer: str) -> bool:
+  """An answer that only transcribes an article and its source ('Art. 19. … Fonte: …')."""
+  return bool(re.match(r"\s*Art\. ?\d", answer)) and "Fonte:" in answer
+
+
 def candidates(rows: Sequence[Row]) -> list[Question]:
   """v2.3's answered questions with excerpts in the last user turn (deferrals keep their rows)."""
   found = []
@@ -181,11 +189,11 @@ def consistent(context: Row) -> bool:
   return not wanted & shown if context["label"] == "defer" else wanted <= shown
 
 
-_FINDER: list[NamedSearch] = []  # one per worker process, built by `_start`
+_FINDER: list[NamedSearch] = []  # each context worker process builds its own search once
 
 
 def _start(data: Path) -> None:
-  _FINDER.append(panel_search(data, data / "lab/named-search"))
+  _FINDER.append(lab_search(data, full=EXCERPT))
 
 
 def _context(job: tuple[Question, str, bool, str]) -> str:
@@ -195,7 +203,7 @@ def _context(job: tuple[Question, str, bool, str]) -> str:
   found = _FINDER[0].hits(item.question, item.earlier)
   hits = merged(found, shown_hits(turn, Path(db)), wanted, miss)
   messages = [{"role": r, "content": t} for r, t in item.earlier]
-  messages.append({"role": "user", "content": with_context(item.question, hits)})
+  messages.append({"role": "user", "content": with_context(item.question, hits, EXCERPT)})
   label = "defer" if miss and wanted else "answer"
   row = {"id": item.id, "label": label, "cited": sorted(wanted), "reference": item.reference}
   return json.dumps({**row, "messages": messages}, ensure_ascii=False)
@@ -349,7 +357,11 @@ def write_set(data: Path) -> int:
   for line in _lines(data / BEFORE / "train.jsonl"):
     turns = _turns(cast(Row, json.loads(line)))
     trace = traces.get(question("v23", turns).id) if len(turns) >= PAIR else None
-    if trace is None:
+    if trace is None and bare_quote(turns[-1][1]):
+      counts["bare quote dropped"] += (
+        1  # a transcribed article teaches Agathe to quote, not explain
+      )
+    elif trace is None:
       rows.append({"messages": [{"role": r, "content": t} for r, t in turns]})
       counts["direct answer"] += 1
     else:
