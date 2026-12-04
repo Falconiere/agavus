@@ -1,5 +1,7 @@
 """Shell snippets run on the rented machine. Each is idempotent and checks before it works."""
 
+from collections.abc import Sequence
+
 ROOT = "/workspace/local"
 WORK = f"{ROOT}/agathe"
 VENV = f"{ROOT}/venv/bin/python"
@@ -150,6 +152,15 @@ def start_answers(run: str, adapter_run: str, samples: int = 0, tokens: int = 0)
     "command -v tmux >/dev/null || (apt-get update -qq && apt-get install -y -qq tmux); "
     f"mkdir -p {folder} && tmux new-session -d -s {session_name(run)} '{answer}' && echo started"
   )
+
+
+SCORING = ("answer.py", "merge_lora.py")  # scripts the scoring stage sends to the machine
+
+
+def blend_adapters(run: str, parents: Sequence[tuple[str, float]]) -> str:
+  """Merge finished runs' adapters, weighted, into `run`'s adapter folder (merge_lora.py)."""
+  sources = " ".join(f"--adapter {run_dir(name)}/adapter={weight:g}" for name, weight in parents)
+  return f"cd {WORK} && {VLLM} merge_lora.py {sources} --out {run_dir(run)}/adapter"
 
 
 def log_tail(run: str) -> str:

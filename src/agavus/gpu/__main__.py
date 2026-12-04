@@ -10,7 +10,7 @@ from typing import TypedDict
 
 from agavus.config.settings import load_settings
 from agavus.gpu import tmux
-from agavus.gpu.session import Plan, run, score
+from agavus.gpu.session import Plan, blend_name, run, score
 
 DATA = Path("phase1/data/sft_general_slice_clean.jsonl")
 PROMPTS = Path("lab/eval/baseline-v1-prompts.jsonl")
@@ -42,7 +42,14 @@ def _parser() -> argparse.ArgumentParser:
     tmux.HERE, action="store_true", help="run in this terminal instead of the tmux session"
   )
   scoring = commands.add_parser("score", help="answer the baseline test set on a rented GPU")
-  scoring.add_argument("--run", required=True, help="finished run whose adapter answers")
+  scoring.add_argument("--run", default="", help="finished run whose adapter answers")
+  scoring.add_argument(
+    "--blend",
+    action="append",
+    default=[],
+    metavar="RUN=WEIGHT",
+    help="answer with these finished runs' adapters merged (repeat; e.g. 0.5 each)",
+  )
   scoring.add_argument("--prompts", type=Path, help=f"default: <data_dir>/{PROMPTS}")
   scoring.add_argument("--samples", type=int, default=0, help=">0: sampled adapter answers only")
   scoring.add_argument("--max-new-tokens", type=int, default=0, help="answer limit; 0: the chat's")
@@ -83,9 +90,14 @@ def main(argv: list[str] | None = None) -> int:
       return started
   settings = load_settings()
   if args.command == "score":
+    blend = tuple((run, float(weight)) for run, weight in (b.rsplit("=", 1) for b in args.blend))
+    if not (args.run or blend):
+      print("score needs --run or --blend", file=sys.stderr)
+      return 2
     plan = Plan(
       data=args.prompts or settings.data_dir / PROMPTS,
-      continue_from=args.run,
+      continue_from=args.run or blend_name(blend),
+      blend=blend,
       samples=args.samples,
       answer_tokens=args.max_new_tokens,
       **_renting(args),

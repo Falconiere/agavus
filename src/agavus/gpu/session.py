@@ -9,7 +9,7 @@ import json
 import re
 import subprocess
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -67,6 +67,7 @@ class Plan:
   method: str = "sft"  # or "dpo": preference pairs on top of `continue_from` (dpo.py)
   samples: int = 0  # scoring: >0 samples the adapter that many times per prompt instead
   answer_tokens: int = 0  # scoring: answer length limit; 0 keeps answer.py's (the chat's)
+  blend: tuple[tuple[str, float], ...] = ()  # scoring: finished runs merged as `continue_from`
 
   def run_name(self, data_sha: str) -> str:
     """Same data, length and start = same run, so a re-run resumes instead of starting over."""
@@ -372,12 +373,32 @@ ANSWERS = Path("lab/eval/answers")  # baseline answers, one JSONL per scored ada
 
 
 def _upload_prompts(ctx: Context) -> Outcome:
-  script = Path(__file__).with_name("answer.py")
+  scripts = tuple((Path(__file__).with_name(n), f"{remote.WORK}/{n}") for n in remote.SCORING)
   prompts = (ctx.plan.data, f"{remote.WORK}/data/baseline-prompts.jsonl")
-  return _send(ctx, ((script, f"{remote.WORK}/answer.py"), prompts))
+  return _send(ctx, (*scripts, prompts))
+
+
+def blend_name(blend: Sequence[tuple[str, float]]) -> str:
+  """'blend-348527f7x50-fe607e71x50' for agathe-sft-348527f7-e2 and -fe607e71-e2 at 0.5 each."""
+  parts = (f"{run.removeprefix('agathe-sft-').split('-')[0]}x{round(w * 100)}" for run, w in blend)
+  return "blend-" + "-".join(parts)
+
+
+def _blend(ctx: Context) -> None:
+  """Build the blended adapter on the machine from its finished runs (merge_lora.py)."""
+  plan, box = ctx.plan, ctx.remote()
+  if box.run(remote.adapter_sha(f"{remote.run_dir(plan.continue_from)}/adapter")).strip():
+    return
+  for parent, _ in plan.blend:
+    _restore(ctx, parent)
+  ctx.tracker.note(f"Blending {', '.join(f'{run} x{weight:g}' for run, weight in plan.blend)}")
+  box.run(remote.blend_adapters(plan.continue_from, plan.blend), timeout=900)
 
 
 def _answer(ctx: Context) -> Outcome:
+  if ctx.plan.blend:
+    _blend(ctx)
+
   def start() -> None:
     plan = ctx.plan
     ctx.remote().run(

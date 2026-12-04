@@ -20,6 +20,7 @@ from agavus.gpu.session import (
   _stages,
   _training_message,
   _wait,
+  blend_name,
   gpu_lines,
   location,
 )
@@ -63,6 +64,15 @@ def test_dpo_runs_on_top_of_an_adapter_and_sampling_asks_for_samples() -> None:
   assert "--max-new-tokens" not in remote.start_answers("baseline-v1-x", "x")
   assert {name for _, name in SCRIPTS} >= {"dpo.py", "agavus/gpu/sft.py", "agavus/__init__.py"}
   assert all(local.is_file() for local, _ in SCRIPTS)
+
+
+def test_a_blend_is_named_by_its_runs_and_merged_on_the_machine() -> None:
+  blend = (("agathe-sft-348527f7-e2", 0.5), ("agathe-sft-fe607e71-e2", 0.5))
+  assert blend_name(blend) == "blend-348527f7x50-fe607e71x50"
+  merged = remote.blend_adapters(blend_name(blend), blend)
+  assert f"--adapter {remote.run_dir('agathe-sft-348527f7-e2')}/adapter=0.5 " in merged
+  assert merged.endswith(f"--out {remote.run_dir(blend_name(blend))}/adapter")
+  assert all((Path(remote.__file__).parent / name).is_file() for name in remote.SCORING)
 
 
 def test_training_message_reads_like_a_sentence() -> None:
