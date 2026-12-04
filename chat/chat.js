@@ -136,7 +136,7 @@ function select(id) {
   input.focus();
 }
 
-async function generate(request, append, endpoint = "/api/continue", headers = undefined, think) {
+async function generate(request, append, endpoint = "/api/continue", headers = undefined, think, retry) {
   const response = await fetch(endpoint, {
     method: "POST",
     headers: headers ?? { "Content-Type": "application/json" },
@@ -156,6 +156,10 @@ async function generate(request, append, endpoint = "/api/continue", headers = u
         if (event.metrics) return event;
         if (typeof event.thinking === "string") {
           think?.(event.thinking);
+          continue;
+        }
+        if (typeof event.retry === "string") {
+          retry?.(event.retry);
           continue;
         }
         if (typeof event.text !== "string") throw new Error("Resposta inválida.");
@@ -218,6 +222,13 @@ composer.onsubmit = async (event) => {
       thoughtNode.textContent = thought.trimStart();
       if (!answer) reply.textContent = "Pensando…";
       transcript.scrollTop = transcript.scrollHeight;
+    }, (reason) => {
+      // The answer failed the citation check: it is written again in place.
+      answer = "";
+      thought = "";
+      thoughtNode?.parentElement.remove();
+      thoughtNode = null;
+      reply.textContent = "Verificando… " + reason;
     });
     chat.metrics = metrics;
     chat.messages.push({ role: "assistant", text: answer, sources, thinking: thought || undefined });

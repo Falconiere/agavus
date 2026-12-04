@@ -15,6 +15,7 @@ from math import ceil
 from time import perf_counter
 
 from agavus.model.law_search import Hit
+from agavus.model.repair import unsupported
 from agavus.model.sft_context import CONTEXT_CHARS, with_context
 
 # The owner's purpose: a firm advocate for whoever is asking, including people facing false
@@ -46,6 +47,7 @@ CONTEXT = (
 # estimate overcounts by up to ~25% and trims more than needed, never too little.
 CHARS_PER_TOKEN = 2.7
 MESSAGE_TOKENS = 8  # chat-template tokens around each message
+ATTEMPTS = 3  # answers written at most; a failed check streams a `retry` line, then the next
 UNAVAILABLE = "O modelo da Agathe não respondeu agora. Tente de novo em instantes."
 type Messages = list[dict[str, str]]
 type Turns = Sequence[tuple[str, str]]
@@ -164,8 +166,31 @@ def line(value: dict[str, object]) -> bytes:
   return (json.dumps(value, ensure_ascii=False) + "\n").encode()
 
 
+def _streamed(
+  url: str, body: dict[str, object], usage: dict[str, int]
+) -> Iterator[tuple[str, str]]:
+  """One attempt's ("text" | "thinking", piece) pieces; raises OSError or ValueError when the
+  server does not answer."""
+  call = urllib.request.Request(
+    f"{url}/v1/chat/completions",
+    json.dumps(body, ensure_ascii=False).encode(),
+    {"Content-Type": "application/json"},
+  )
+  with urllib.request.urlopen(call, timeout=180) as stream:
+    yield from deltas(stream, usage)
+
+
+def faults(text: str, turn: str) -> list[str]:
+  """Why an answer must be written again: empty, or citing a part of an article the excerpts in
+  `turn` do not show (`repair.unsupported`, the check that screened v2.5 and v2.6's data)."""
+  return unsupported(text, turn) if text.strip() else ["resposta vazia"]
+
+
 def answer(gemma: Gemma, turns: Sequence[tuple[str, str]]) -> Iterator[bytes]:
-  """Stream Agathe's reply to the last user turn, then metrics and the excerpts shown."""
+  """Stream Agathe's reply to the last user turn, then metrics and the excerpts shown.
+
+  An attempt whose answer fails `faults` is replaced: the chat gets a `retry` line with the
+  reason and the next attempt streams in its place, up to ATTEMPTS; the last one stands."""
   began = perf_counter()
   model = chosen(gemma, turns)
   reply = reply_tokens(gemma)
@@ -180,19 +205,22 @@ def answer(gemma: Gemma, turns: Sequence[tuple[str, str]]) -> Iterator[bytes]:
     "max_tokens": reply,
     "chat_template_kwargs": {"enable_thinking": gemma.thinking},
   }
-  call = urllib.request.Request(
-    f"{gemma.url}/v1/chat/completions",
-    json.dumps(body, ensure_ascii=False).encode(),
-    {"Content-Type": "application/json"},
-  )
-  sent, usage = "", dict[str, int]()
-  try:
-    with urllib.request.urlopen(call, timeout=180) as stream:
-      for kind, piece in deltas(stream, usage):
+  sent, usage, attempt = "", dict[str, int](), 0
+  for attempt in range(1, ATTEMPTS + 1):
+    sent = ""
+    try:
+      for kind, piece in _streamed(gemma.url, body, usage):
         sent += piece if kind == "text" else ""
         yield line({kind: piece})
-  except (OSError, ValueError):
-    yield line({"text": UNAVAILABLE})
+    except (OSError, ValueError):
+      yield line({"text": UNAVAILABLE})
+      break
+    found_faults = faults(sent, messages[-1]["content"])
+    if not found_faults or attempt == ATTEMPTS:
+      break
+    yield line(
+      {"retry": "Refazendo: citou trecho não mostrado (" + ", ".join(found_faults[:3]) + ")"}
+    )
   metrics = {
     "seconds": perf_counter() - began,
     "characters": len(sent),
@@ -200,6 +228,7 @@ def answer(gemma: Gemma, turns: Sequence[tuple[str, str]]) -> Iterator[bytes]:
     "capacity": gemma.context,
     "generated": True,
     "model": model,
+    "attempts": attempt,
   }
   sources = [{"name": h.name, "number": h.number, "origin_ref": h.origin_ref} for h in found]
   yield line({"metrics": metrics, "sources": sources})
