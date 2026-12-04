@@ -92,8 +92,12 @@ def _rows(path: Path) -> list[list[tuple[str, str]]]:
 def question(source: str, turns: Sequence[tuple[str, str]]) -> Question:
   """The last user turn's question (without its excerpts), what came before and the answer."""
   *earlier, (_, asked), (_, reference) = turns
-  digest = hashlib.sha256(json.dumps(turns, ensure_ascii=False).encode()).hexdigest()[:16]
-  return Question(f"{source}-{digest}", tuple(earlier), question_of(asked), reference)
+  return Question(f"{source}-{digest(turns)}", tuple(earlier), question_of(asked), reference)
+
+
+def digest(turns: Sequence[tuple[str, str]]) -> str:
+  """A conversation's short id: the same turns always give the same id."""
+  return hashlib.sha256(json.dumps(turns, ensure_ascii=False).encode()).hexdigest()[:16]
 
 
 def questions(data: Path, seed: int = SEED) -> list[Question]:
@@ -265,7 +269,7 @@ def write_prompts(data: Path) -> int:
   return 0
 
 
-def _samples(path: Path) -> dict[str, list[tuple[str, bool]]]:
+def answer_samples(path: Path) -> dict[str, list[tuple[str, bool]]]:
   """Each prompt's sampled answers in file order, with whether each stopped at the limit."""
   rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
   found: dict[str, list[tuple[str, bool]]] = {}
@@ -274,25 +278,48 @@ def _samples(path: Path) -> dict[str, list[tuple[str, bool]]]:
   return found
 
 
-def write_pairs(data: Path, answers: Path) -> int:
-  """Judge every sampled answer and write `<data_dir>/lab/dpo/v1/pairs.jsonl` for DPO."""
+@dataclass(frozen=True)
+class Round:
+  """A sampling round on disk: prompts, approved references, samples and the judges' cache."""
+
+  prompts: dict[str, list[dict[str, str]]]
+  references: dict[str, str]
+  samples: dict[str, list[tuple[str, bool]]]
+  cache: Path
+
+  def item(self, key: str) -> Question:
+    return Question(key, (), question_of(self.prompts[key][-1]["content"]), self.references[key])
+
+  def runs(self, key: str) -> list[list[Row]]:
+    """Every judge's verdicts on the key's samples; a failed judge is skipped, never retried."""
+    texts = [text for text, _ in self.samples[key]]
+    found = []
+    for judge in JUDGES:
+      try:
+        found.append(
+          judged(judge, self.item(key), self.prompts[key][-1]["content"], texts, self.cache)
+        )
+      except (openrouter.Failure, ValueError, KeyError, RuntimeError):
+        continue
+    return found
+
+
+def load_round(data: Path, answers: Path) -> Round:
   prompts = {}
   for line in (data / "lab/eval" / PROMPTS).read_text(encoding="utf-8").splitlines():
     row = json.loads(line)
-    prompts[str(row["id"])] = row["messages"]
+    prompts[str(row["id"])] = cast(list[dict[str, str]], row["messages"])
   references = json.loads((data / TARGET / "references.json").read_text(encoding="utf-8"))
-  samples, cache = _samples(answers), data / TARGET / "judgments"
+  return Round(prompts, references, answer_samples(answers), data / TARGET / "judgments")
+
+
+def write_pairs(data: Path, answers: Path) -> int:
+  """Judge every sampled answer and write `<data_dir>/lab/dpo/v1/pairs.jsonl` for DPO."""
+  loaded = load_round(data, answers)
+  samples = loaded.samples
 
   def one(key: str) -> Row | None:
-    messages = cast(list[dict[str, str]], prompts[key])
-    item = Question(key, (), question_of(messages[-1]["content"]), str(references[key]))
-    texts = [text for text, _ in samples[key]]
-    runs = []
-    for judge in JUDGES:
-      try:
-        runs.append(judged(judge, item, messages[-1]["content"], texts, cache))
-      except (openrouter.Failure, ValueError, KeyError, RuntimeError):
-        continue  # a failed judge is skipped, never retried; the other still counts
+    messages, item, runs = loaded.prompts[key], loaded.item(key), loaded.runs(key)
     if not runs:
       return None
     scored = [

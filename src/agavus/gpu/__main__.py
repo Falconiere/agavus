@@ -43,6 +43,7 @@ def _parser() -> argparse.ArgumentParser:
   scoring.add_argument("--run", required=True, help="finished run whose adapter answers")
   scoring.add_argument("--prompts", type=Path, help=f"default: <data_dir>/{PROMPTS}")
   scoring.add_argument("--samples", type=int, default=0, help=">0: sampled adapter answers only")
+  scoring.add_argument("--max-new-tokens", type=int, default=0, help="answer limit; 0: the chat's")
   for option in ("--max-price", "--disk-timeout"):
     scoring.add_argument(option, type=float, default=12.0 if option == "--max-price" else 45.0)
   scoring.add_argument("--approve-create", action="store_true")
@@ -68,6 +69,7 @@ def main(argv: list[str] | None = None) -> int:
       disk_timeout_minutes=args.disk_timeout,
       continue_from=args.run,
       samples=args.samples,
+      answer_tokens=args.max_new_tokens,
     )
     return score(plan, settings.data_dir)
   data: Path | None = args.data

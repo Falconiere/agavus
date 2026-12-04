@@ -65,6 +65,7 @@ class Plan:
   learning_rate: float = 1e-4
   method: str = "sft"  # or "dpo": preference pairs on top of `continue_from` (dpo.py)
   samples: int = 0  # scoring: >0 samples the adapter that many times per prompt instead
+  answer_tokens: int = 0  # scoring: answer length limit; 0 keeps answer.py's (the chat's)
 
   def run_name(self, data_sha: str) -> str:
     """Same data, length and start = same run, so a re-run resumes instead of starting over."""
@@ -378,7 +379,9 @@ def _upload_prompts(ctx: Context) -> Outcome:
 def _answer(ctx: Context) -> Outcome:
   def start() -> None:
     plan = ctx.plan
-    ctx.remote().run(remote.start_answers(ctx.tracker.run, plan.continue_from, plan.samples))
+    ctx.remote().run(
+      remote.start_answers(ctx.tracker.run, plan.continue_from, plan.samples, plan.answer_tokens)
+    )
 
   return _follow(ctx, start, "answered every test question")
 
@@ -424,6 +427,7 @@ def score(plan: Plan, data_dir: Path) -> int:
   # The prompt set names the run ('baseline-v1-prompts' -> 'baseline-v1', 'baseline-v1-named-
   # prompts' -> 'baseline-v1-named'), so other prompts never reuse or overwrite earlier answers.
   name = f"{plan.data.stem.removesuffix('-prompts')}-{plan.continue_from}"
+  name += f"-t{plan.answer_tokens}" * bool(plan.answer_tokens)
   tracker = Tracker(data_dir=data_dir, run=name)
   for row in tracker.stages:
     if row["key"] in SCORE_TEXT:

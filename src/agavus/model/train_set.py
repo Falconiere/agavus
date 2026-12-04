@@ -167,7 +167,12 @@ def main() -> int:
     return 2
   data = settings.data_dir
   rows, counts = build(data, settings.fluency_dir / GENERAL, chat_hits(data))
-  folder = data / TARGET
+  save(data / TARGET, rows, counts)
+  return 0
+
+
+def save(folder: Path, rows: Sequence[Messages], counts: Counter[str]) -> None:
+  """`train.jsonl` and a manifest with its SHA-256 (the run name comes from it)."""
   folder.mkdir(parents=True, exist_ok=True)
   body = "".join(json.dumps({"messages": row}, ensure_ascii=False) + "\n" for row in rows)
   (folder / "train.jsonl").write_text(body, encoding="utf-8")
@@ -177,7 +182,6 @@ def main() -> int:
   for key, value in sorted(counts.items()):
     print(f"{key:32} {value}")
   print(f"{len(rows)} conversations -> {folder / 'train.jsonl'}")
-  return 0
 
 
 if __name__ == "__main__":

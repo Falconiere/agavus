@@ -59,6 +59,8 @@ def test_dpo_runs_on_top_of_an_adapter_and_sampling_asks_for_samples() -> None:
   assert "dpo.py --model" in started and "--init-adapter" in started
   assert "--samples 3 " in remote.start_answers("dpo-v1-x", "x", 3)
   assert "--samples" not in remote.start_answers("baseline-v1-x", "x")
+  assert "--max-new-tokens 1000 " in remote.start_answers("baseline-v1-x-t1000", "x", 0, 1000)
+  assert "--max-new-tokens" not in remote.start_answers("baseline-v1-x", "x")
   assert {name for _, name in SCRIPTS} >= {"dpo.py", "agavus/gpu/sft.py", "agavus/__init__.py"}
   assert all(local.is_file() for local, _ in SCRIPTS)
 

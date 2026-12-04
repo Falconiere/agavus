@@ -45,6 +45,7 @@ def main() -> None:
   parser.add_argument("--prompts", required=True, type=Path)
   parser.add_argument("--out", required=True, type=Path)
   parser.add_argument("--samples", type=int, default=0, help=">0: sampled adapter answers only")
+  parser.add_argument("--max-new-tokens", type=int, default=MAX_NEW_TOKENS)
   args = parser.parse_args()
   rows: list[Row] = [json.loads(line) for line in args.prompts.read_text().splitlines() if line]
   done = done_keys(args.out)
@@ -66,11 +67,11 @@ def main() -> None:
     names = [f"s{n}" for n in range(args.samples)]
     passes = [("agathe", names)]
     params = vllm.SamplingParams(
-      n=args.samples, temperature=TEMPERATURE, seed=0, max_tokens=MAX_NEW_TOKENS
+      n=args.samples, temperature=TEMPERATURE, seed=0, max_tokens=args.max_new_tokens
     )
   else:
     passes = [(variant, [variant]) for variant in VARIANTS]
-    params = vllm.SamplingParams(temperature=0.0, max_tokens=MAX_NEW_TOKENS)
+    params = vllm.SamplingParams(temperature=0.0, max_tokens=args.max_new_tokens)
   progress = args.out.parent / "progress.json"
   total = len(rows) * sum(len(names) for _, names in passes)
   finished = len(done)

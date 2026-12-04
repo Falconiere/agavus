@@ -74,6 +74,18 @@ runs `dpo.py`: TRL's DPO on a LoRA initialised from that adapter, with a frozen 
 `ref` as the reference, so the pull is toward the starting adapter, not Gemma 4 alone. The run
 is named `<adapter run>-dpo-<pairs sha>-e1` and scores like any other.
 
+`score --max-new-tokens 1000` raises the answer limit from the chat's 700 tokens (23% of v2.3's
+answers stop there) and names the run `...-t1000`, so it never mixes with 700-token answers.
+
+## Repair rounds (SFT v2.5, 2026-12-04)
+
+`python -m agavus.model.repair fixes --answers <DPO sampling answers>` takes every question
+where a v2.3 sample had a fault, has DeepSeek Flash rewrite the answer from the excerpts, the
+reference and the judges' reasons, and keeps a rewrite only when every paragraph, item and
+letter it cites is in the excerpts shown, it fits 2,400 characters, and Qwen and Gemma 31B find
+it correct with no wrong attribution and no burden on a victim. `repair set` swaps the kept
+rewrites into v2.3's rows (`lab/sft/v2.5/`); train it like any SFT set.
+
 ## Which GPUs
 
 `agavus.gpu.catalog.CANDIDATES` is a fixed, ordered list. The session rents the first offer
