@@ -310,6 +310,17 @@ class NamedSearch:
     key = law_key(named)
     return next((self._withheld[key, n] for n in numbers if (key, n) in self._withheld), None)
 
+  def whole(self, hit: Hit) -> Hit:
+    """The whole official article for a meaning hit, which is one fragment of it ('…, art. 19 ·
+    2'): shown alone, the chat quoted the fragment and stopped mid-sentence (2026-12-04)."""
+    if hit.number in {EMENTA, WHOLE}:
+      return hit
+    try:
+      found = self.fetch(hit.name, hit.number)
+    except (ValueError, KeyError):
+      return hit
+    return found if found is not None and len(found.text) >= len(hit.text) else hit
+
   def _fetched(self, answers: Sequence[Named]) -> list[tuple[Hit, int]]:
     """The panel's articles the store holds, best ranked first, with their votes."""
     found = [(self.fetch(*pair), votes) for pair, votes in ranked(answers)]
@@ -319,7 +330,7 @@ class NamedSearch:
     """Agreed articles, close STF/STJ precedents, the best few by meaning, single-model
     articles, the second pass's, the chat's own hits and the rest by meaning, within the
     character budget (`shown`)."""
-    meaning = list(self._meaning(question))
+    meaning = [self.whole(hit) for hit in self._meaning(question)]
     cases = list(self._precedents(question))
     if not openrouter.has_key():
       found = [*self._hits(question), *cases, *meaning]
