@@ -101,8 +101,11 @@ def test_gemma_answers_are_reused_only_from_a_run_at_the_same_limit(tmp_path: Pa
   assert known_base(tmp_path, prompts, 0, "new", thinking=True) == ""  # thinking answers differ
   run("baseline-v1-named2-w-think", "ab")
   assert known_base(tmp_path, prompts, 0, "new", thinking=True).count('"base"') == len("ab")
-  assert "--thinking " in remote.start_answers("x-think", "x", 0, 1200, thinking=True)
-  assert "--thinking" not in remote.start_answers("x", "x")
+  plan = Plan(data=prompts, thinking=True, adapter_only=True)
+  assert "--thinking --adapter-only " in remote.start_answers(
+    "x", "x", 0, 1200, plan.answer_flags()
+  )
+  assert "--thinking" not in remote.start_answers("x", "x", 0, 0, Plan(data=prompts).answer_flags())
 
 
 def test_training_message_reads_like_a_sentence() -> None:

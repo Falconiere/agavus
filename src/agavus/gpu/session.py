@@ -70,6 +70,11 @@ class Plan:
   answer_tokens: int = 0  # scoring: answer length limit; 0 keeps answer.py's (the chat's)
   blend: tuple[tuple[str, float], ...] = ()  # scoring: finished runs merged as `continue_from`
   thinking: bool = False  # scoring: Gemma 4 thinks first; the judges see only the answer
+  adapter_only: bool = False  # scoring: no Gemma 4 alone (memorization probes)
+
+  def answer_flags(self) -> str:
+    """answer.py's switches for this scoring plan."""
+    return " --thinking" * self.thinking + " --adapter-only" * self.adapter_only
 
   def run_name(self, data_sha: str) -> str:
     """Same data, length and start = same run, so a re-run resumes instead of starting over."""
@@ -438,7 +443,7 @@ def _answer(ctx: Context) -> Outcome:
       ctx.remote().run(f"mkdir -p $(dirname {out}) && cat > {out}", stdin=known.encode())
     ctx.remote().run(
       remote.start_answers(
-        ctx.tracker.run, plan.continue_from, plan.samples, plan.answer_tokens, plan.thinking
+        ctx.tracker.run, plan.continue_from, plan.samples, plan.answer_tokens, plan.answer_flags()
       )
     )
 
@@ -449,7 +454,7 @@ def _download(ctx: Context) -> Outcome:
   """Copy the answers (text only; the adapter never leaves the machine) to this Mac."""
   text = ctx.remote().run(f"cat {remote.run_dir(ctx.tracker.run)}/answers.jsonl", timeout=600)
   rows = sum(1 for line in text.splitlines() if line.strip())
-  expected = (ctx.plan.samples or 2) * _lines(ctx.plan.data)
+  expected = (ctx.plan.samples or (1 if ctx.plan.adapter_only else 2)) * _lines(ctx.plan.data)
   if rows != expected:
     raise StageError(f"expected {expected} answers, found {rows}")
   target = ctx.tracker.data_dir / ANSWERS / f"{ctx.tracker.run}.jsonl"

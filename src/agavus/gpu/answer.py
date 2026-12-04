@@ -59,6 +59,7 @@ def main() -> None:
   parser.add_argument("--samples", type=int, default=0, help=">0: sampled adapter answers only")
   parser.add_argument("--max-new-tokens", type=int, default=MAX_NEW_TOKENS)
   parser.add_argument("--thinking", action="store_true", help="Gemma 4 thinks before answering")
+  parser.add_argument("--adapter-only", action="store_true", help="skip Gemma 4 alone (probes)")
   args = parser.parse_args()
   rows: list[Row] = [json.loads(line) for line in args.prompts.read_text().splitlines() if line]
   done = done_keys(args.out)
@@ -87,7 +88,9 @@ def main() -> None:
       skip_special_tokens=not args.thinking,
     )
   else:
-    passes = [(variant, [variant]) for variant in VARIANTS]
+    passes = [
+      (variant, [variant]) for variant in VARIANTS if variant == "agathe" or not args.adapter_only
+    ]
     params = vllm.SamplingParams(
       temperature=0.0, max_tokens=args.max_new_tokens, skip_special_tokens=not args.thinking
     )

@@ -55,6 +55,7 @@ def _parser() -> argparse.ArgumentParser:
   scoring.add_argument("--samples", type=int, default=0, help=">0: sampled adapter answers only")
   scoring.add_argument("--max-new-tokens", type=int, default=0, help="answer limit; 0: the chat's")
   scoring.add_argument("--thinking", action="store_true", help="think first (raise the limit)")
+  scoring.add_argument("--adapter-only", action="store_true", help="no Gemma 4 alone (probes)")
   for option in ("--max-price", "--disk-timeout"):
     scoring.add_argument(option, type=float, default=12.0 if option == "--max-price" else 45.0)
   scoring.add_argument("--approve-create", action="store_true")
@@ -103,6 +104,7 @@ def main(argv: list[str] | None = None) -> int:
       samples=args.samples,
       answer_tokens=args.max_new_tokens,
       thinking=args.thinking,
+      adapter_only=args.adapter_only,
       **_renting(args),
     )
     return score(plan, settings.data_dir)
