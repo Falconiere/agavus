@@ -80,7 +80,15 @@ def _gemma(options: argparse.Namespace, data_dir: Path) -> Gemma:
   # The benchmark's search (docs/evals.md): a panel names the articles, the store supplies them.
   # Without an OpenRouter key it shows the plain search's hits. No cache: questions stay off disk.
   search = panel_search(data_dir)
-  return Gemma(options.gemma, options.gemma_model, search.hits, base, check, options.gemma_thinking)
+  return Gemma(
+    options.gemma,
+    options.gemma_model,
+    search.hits,
+    base,
+    check,
+    options.gemma_thinking,
+    options.gemma_context,
+  )
 
 
 def serve(arguments: Sequence[str]) -> int:
@@ -108,6 +116,9 @@ def serve(arguments: Sequence[str]) -> int:
   parser.add_argument("--gemma-model", default="agathe", help="modelo servido (padrão: agathe)")
   parser.add_argument(
     "--gemma-thinking", action="store_true", help="Agathe pensa antes de responder (mais lenta)"
+  )
+  parser.add_argument(
+    "--gemma-context", type=int, default=7168, help="janela do servidor em tokens (MacBook: 32768)"
   )
   parser.add_argument(
     "--gemma-base",

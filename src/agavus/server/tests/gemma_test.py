@@ -22,23 +22,31 @@ PROMPT_TOKENS = 2609
 REVIEW = Hit("lmp, art. 19", LMP, "19", "Art. 19. As medidas protetivas de urgência poderão…")
 
 
+def _long_chat() -> list[tuple[str, str]]:
+  """Three long exchanges: together they fill most of a 7,168-token window."""
+  long = "O juiz deferiu a medida e eu quero entender os próximos passos do processo. " * 60
+  return [("user" if n % 2 == 0 else "assistant", f"{n} {long}") for n in range(6)]
+
+
 def _search(question: str, _earlier: object) -> list[Hit]:
   assert question == "Como revogar a medida?"
   return [REVIEW]
 
 
 def test_the_last_turn_carries_the_excerpts_and_old_turns_are_trimmed() -> None:
-  earlier = [("user", f"pergunta {n}") if n % 2 == 0 else ("assistant", "ok") for n in range(10)]
+  total = HISTORY + 4
+  earlier = [("user", f"pergunta {n}") if n % 2 == 0 else ("assistant", "ok") for n in range(total)]
   messages, shown = request([*earlier, ("user", "Como revogar a medida?")], _search)
   assert messages[0] == {"role": "system", "content": SYSTEM} and shown == [REVIEW]
-  assert len(messages) == 1 + HISTORY + 1 and messages[1]["content"] == "pergunta 4"
+  assert (
+    len(messages) == 1 + HISTORY + 1 and messages[1]["content"] == f"pergunta {total - HISTORY}"
+  )
   last = messages[-1]["content"]
   assert last.startswith(f"[1] {LMP}, art. 19:\n") and last.endswith("Como revogar a medida?")
 
 
 def test_a_long_conversation_drops_its_oldest_exchanges_before_any_excerpt() -> None:
-  long = "O juiz deferiu a medida e eu quero entender os próximos passos do processo. " * 60
-  earlier = [("user" if n % 2 == 0 else "assistant", f"{n} {long}") for n in range(6)]
+  earlier = _long_chat()
   messages, shown = request([*earlier, ("user", "Como revogar a medida?")], _search)
   assert shown == [REVIEW] and tokens(messages) <= CONTEXT - MAX_TOKENS
   kept = messages[1:-1]
@@ -90,6 +98,14 @@ def test_stream_events_become_thought_and_text_pieces_and_usage() -> None:
     ("text", "o juiz pode rever."),
   ]
   assert usage["prompt_tokens"] == PROMPT_TOKENS
+
+
+def test_a_larger_window_keeps_the_whole_long_conversation() -> None:
+  earlier = _long_chat()
+  turns = [*earlier, ("user", "Como revogar a medida?")]
+  small, _ = request(turns, _search)
+  large, _ = request(turns, _search, window=32768)
+  assert len(small) < len(large) == 1 + len(earlier) + 1
 
 
 def test_thinking_gets_a_larger_reply_budget() -> None:

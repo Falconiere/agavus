@@ -35,8 +35,12 @@ SYSTEM = (
 TEMPERATURE = 0.7  # the owner asked for creative answers; citations stay bound to the excerpts
 MAX_TOKENS = 900
 THINKING_TOKENS = 2000  # with thinking on, the thought shares the answer's budget
-HISTORY = 6  # earlier turns kept at most; `request` drops more when the window is full
-CONTEXT = 7168  # the server's --max-model-len (data/lab/gpu-session/teacher.py), as the scorer's
+HISTORY = (
+  12  # earlier turns kept at most (6 exchanges); `request` drops more when the window is full
+)
+CONTEXT = (
+  7168  # a rented 5090's --max-model-len (teacher.py); the MacBook takes 32,768 (--gemma-context)
+)
 # The prompt is counted by the server's /tokenize; when that fails, estimated from characters:
 # long pt-BR prompts and answers run 2.74-4 characters a token (median 3.5, 2026-12-04), so the
 # estimate overcounts by up to ~25% and trims more than needed, never too little.
@@ -63,6 +67,7 @@ class Gemma:
   base: str | None = None  # the served base model for out-of-scope questions
   in_scope: Callable[[str], bool] | None = None  # the area router: False only when rejected
   thinking: bool = False  # Gemma 4's thinking mode: a separate thought precedes the answer
+  context: int = CONTEXT  # the server's window in tokens: prompt and reply together
 
 
 def reply_tokens(gemma: Gemma) -> int:
@@ -101,7 +106,7 @@ def counter(url: str, model: str) -> Count:
 
 
 def request(
-  turns: Turns, hits: Hits, count: Count = tokens, reply: int = MAX_TOKENS
+  turns: Turns, hits: Hits, count: Count = tokens, reply: int = MAX_TOKENS, window: int = CONTEXT
 ) -> tuple[Messages, list[Hit]]:
   """Chat-completion messages (system, recent history, excerpts + question) and the excerpts.
 
@@ -116,7 +121,7 @@ def request(
     last = {"role": "user", "content": with_context(question, found)}
     return [{"role": "system", "content": SYSTEM}, *history, last]
 
-  while count(messages()) > CONTEXT - reply and (history or found):
+  while count(messages()) > window - reply and (history or found):
     if history:
       history = history[2:]  # one user + assistant exchange, so the roles still alternate
     else:
@@ -154,7 +159,7 @@ def answer(gemma: Gemma, turns: Sequence[tuple[str, str]]) -> Iterator[bytes]:
   began = perf_counter()
   model = chosen(gemma, turns)
   reply = reply_tokens(gemma)
-  messages, found = request(turns, gemma.hits, counter(gemma.url, model), reply)
+  messages, found = request(turns, gemma.hits, counter(gemma.url, model), reply, gemma.context)
   body = {
     "model": model,
     "messages": messages,
@@ -181,7 +186,7 @@ def answer(gemma: Gemma, turns: Sequence[tuple[str, str]]) -> Iterator[bytes]:
     "seconds": perf_counter() - began,
     "characters": len(sent),
     "used": usage.get("prompt_tokens", 0),
-    "capacity": CONTEXT,
+    "capacity": gemma.context,
     "generated": True,
     "model": model,
   }
