@@ -21,6 +21,16 @@ from agavus.gpu.provider import Machine, ProviderError
 from agavus.gpu.state import Tracker, training_from
 
 NAME = "agavus-fluency"
+GPU = Path(__file__).parent
+# (local, on the machine under WORK): dpo.py imports `agavus.gpu.sft`, so that module travels
+# with its two docstring-only package files.
+SCRIPTS = (
+  (GPU / "sft.py", "sft.py"),
+  (GPU / "dpo.py", "dpo.py"),
+  (GPU / "sft.py", "agavus/gpu/sft.py"),
+  (GPU / "__init__.py", "agavus/gpu/__init__.py"),
+  (GPU.parent / "__init__.py", "agavus/__init__.py"),
+)
 SSH_KEY_NAME = "gpu-macmini"
 DISK = "agavus-training"
 # Never train in these countries (owner, 2026-12-02): machines labeled "North America" were in
@@ -53,10 +63,14 @@ class Plan:
   disk_timeout_minutes: float = 45.0
   continue_from: str = ""  # a finished run whose adapter this run starts from
   learning_rate: float = 1e-4
+  method: str = "sft"  # or "dpo": preference pairs on top of `continue_from` (dpo.py)
+  samples: int = 0  # scoring: >0 samples the adapter that many times per prompt instead
 
   def run_name(self, data_sha: str) -> str:
     """Same data, length and start = same run, so a re-run resumes instead of starting over."""
     length = f"s{self.steps}" if self.steps > 0 else f"e{self.epochs:g}"
+    if self.method == "dpo":
+      return f"{self.continue_from}-dpo-{data_sha[:8]}-{length}"
     if self.continue_from:
       return f"{self.continue_from}-plus-{length}"
     return f"agathe-sft-{data_sha[:8]}-{length}"
@@ -182,10 +196,8 @@ def _send(ctx: Context, files: tuple[tuple[Path, str], ...]) -> Outcome:
 
 
 def _upload(ctx: Context) -> Outcome:
-  script = Path(__file__).with_name("sft.py")
-  return _send(
-    ctx, ((script, f"{remote.WORK}/sft.py"), (ctx.plan.data, f"{remote.WORK}/data/train.jsonl"))
-  )
+  scripts = tuple((local, f"{remote.WORK}/{name}") for local, name in SCRIPTS)
+  return _send(ctx, (*scripts, (ctx.plan.data, f"{remote.WORK}/data/train.jsonl")))
 
 
 def _lines(path: Path) -> int:
@@ -292,7 +304,8 @@ def _follow(ctx: Context, start: Callable[[], None], what: str) -> Outcome:
 
 def _train(ctx: Context) -> Outcome:
   def start() -> None:
-    ctx.remote().run(remote.start_training(ctx.tracker.run, ctx.plan.flags()))
+    script = f"{ctx.plan.method}.py"
+    ctx.remote().run(remote.start_training(ctx.tracker.run, ctx.plan.flags(), script))
 
   return _follow(ctx, start, "trained")
 
@@ -364,7 +377,8 @@ def _upload_prompts(ctx: Context) -> Outcome:
 
 def _answer(ctx: Context) -> Outcome:
   def start() -> None:
-    ctx.remote().run(remote.start_answers(ctx.tracker.run, ctx.plan.continue_from))
+    plan = ctx.plan
+    ctx.remote().run(remote.start_answers(ctx.tracker.run, plan.continue_from, plan.samples))
 
   return _follow(ctx, start, "answered every test question")
 
@@ -373,7 +387,7 @@ def _download(ctx: Context) -> Outcome:
   """Copy the answers (text only; the adapter never leaves the machine) to this Mac."""
   text = ctx.remote().run(f"cat {remote.run_dir(ctx.tracker.run)}/answers.jsonl", timeout=600)
   rows = sum(1 for line in text.splitlines() if line.strip())
-  expected = 2 * _lines(ctx.plan.data)
+  expected = (ctx.plan.samples or 2) * _lines(ctx.plan.data)
   if rows != expected:
     raise StageError(f"expected {expected} answers, found {rows}")
   target = ctx.tracker.data_dir / ANSWERS / f"{ctx.tracker.run}.jsonl"
@@ -415,7 +429,8 @@ def score(plan: Plan, data_dir: Path) -> int:
     if row["key"] in SCORE_TEXT:
       row["title"], row["help"] = SCORE_TEXT[str(row["key"])]
   tracker.begin("preflight", "Checking the test questions")
-  tracker.finish("preflight", f"{_lines(plan.data)} questions, each answered twice")
+  times = f"{plan.samples} times by the adapter" if plan.samples else "twice"
+  tracker.finish("preflight", f"{_lines(plan.data)} questions, each answered {times}")
   return _stages(Context(plan=plan, tracker=tracker, data_sha=sha256(plan.data)), SCORE_STEPS)
 
 

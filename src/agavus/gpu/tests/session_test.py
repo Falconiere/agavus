@@ -10,6 +10,7 @@ from agavus.gpu.box import Box, BoxError, box_at, sha256
 from agavus.gpu.provider import _machine
 from agavus.gpu.session import (
   BANNED_COUNTRIES,
+  SCRIPTS,
   SSH_RETRIES,
   Context,
   Plan,
@@ -49,6 +50,17 @@ def test_continuing_gets_its_own_run_and_starts_from_the_adapter() -> None:
   start = "/workspace/local/agathe/runs/agathe-sft-03c1ee7d-e1/adapter"
   assert plan.flags() == f"--epochs 1 --lr 5e-05 --init-adapter {start}"
   assert "fluency-runs/agathe-sft-03c1ee7d-e1/adapter" in remote.restore_adapter(plan.continue_from)
+
+
+def test_dpo_runs_on_top_of_an_adapter_and_sampling_asks_for_samples() -> None:
+  plan = Plan(data=Path("d"), continue_from="agathe-sft-348527f7-e2", method="dpo")
+  assert plan.run_name("ab12cd34" + "0" * 56) == "agathe-sft-348527f7-e2-dpo-ab12cd34-e1"
+  started = remote.start_training(plan.run_name("0" * 64), plan.flags(), "dpo.py")
+  assert "dpo.py --model" in started and "--init-adapter" in started
+  assert "--samples 3 " in remote.start_answers("dpo-v1-x", "x", 3)
+  assert "--samples" not in remote.start_answers("baseline-v1-x", "x")
+  assert {name for _, name in SCRIPTS} >= {"dpo.py", "agavus/gpu/sft.py", "agavus/__init__.py"}
+  assert all(local.is_file() for local, _ in SCRIPTS)
 
 
 def test_training_message_reads_like_a_sentence() -> None:

@@ -8,6 +8,10 @@ and `agathe` answers with it, so both see the same weights and prompts. vLLM bat
 up to v2.1; compare the two variants within one run, not across the switch). Like a training run,
 the output folder gets `progress.json` (`step` of `total_steps`) and a `DONE` marker.
 
+With `--samples N` only the adapter answers, N times per prompt at the chat's temperature, as
+variants `s0`..`sN-1`, for preference pairs (`agavus.model.preference`). Every answer records
+whether it stopped at the token limit (`cut`).
+
   python answer.py --model <weights dir> --adapter <adapter dir> --prompts <jsonl> --out <jsonl>
 """
 
@@ -22,6 +26,7 @@ MAX_NEW_TOKENS = 700
 MAX_LEN = 7168  # vLLM fits at most ~8.1k on a 5090 beside the bf16 weights
 CHUNK = 64  # prompts per vLLM call; answers and progress are saved after each
 VARIANTS = ("base", "agathe")
+TEMPERATURE = 0.7  # the chat's (agavus.server.gemma), so samples are what users would see
 type Row = dict[str, object]
 
 
@@ -39,6 +44,7 @@ def main() -> None:
   parser.add_argument("--adapter", required=True, type=Path)
   parser.add_argument("--prompts", required=True, type=Path)
   parser.add_argument("--out", required=True, type=Path)
+  parser.add_argument("--samples", type=int, default=0, help=">0: sampled adapter answers only")
   args = parser.parse_args()
   rows: list[Row] = [json.loads(line) for line in args.prompts.read_text().splitlines() if line]
   done = done_keys(args.out)
@@ -55,26 +61,37 @@ def main() -> None:
     gpu_memory_utilization=0.97,
     seed=0,
   )
-  greedy = vllm.SamplingParams(temperature=0.0, max_tokens=MAX_NEW_TOKENS)
   adapter = lora.LoRARequest("agathe", 1, str(args.adapter))
+  if args.samples > 0:
+    names = [f"s{n}" for n in range(args.samples)]
+    passes = [("agathe", names)]
+    params = vllm.SamplingParams(
+      n=args.samples, temperature=TEMPERATURE, seed=0, max_tokens=MAX_NEW_TOKENS
+    )
+  else:
+    passes = [(variant, [variant]) for variant in VARIANTS]
+    params = vllm.SamplingParams(temperature=0.0, max_tokens=MAX_NEW_TOKENS)
   progress = args.out.parent / "progress.json"
-  finished, total = len(done), len(rows) * len(VARIANTS)
+  total = len(rows) * sum(len(names) for _, names in passes)
+  finished = len(done)
   with args.out.open("a", encoding="utf-8") as out:
-    for variant in VARIANTS:
-      pending = [row for row in rows if (str(row["id"]), variant) not in done]
+    for variant, names in passes:
+      pending = [row for row in rows if (str(row["id"]), names[0]) not in done]
       for start in range(0, len(pending), CHUNK):
         chunk = pending[start : start + CHUNK]
         outputs = llm.chat(
           [row["messages"] for row in chunk],
-          greedy,
+          params,
           lora_request=adapter if variant == "agathe" else None,
           use_tqdm=False,
         )
         for row, output in zip(chunk, outputs, strict=True):
-          text = str(output.outputs[0].text).strip()
-          out.write(json.dumps({"id": row["id"], "variant": variant, "answer": text}) + "\n")
+          for name, choice in zip(names, output.outputs, strict=True):
+            text, cut = str(choice.text).strip(), choice.finish_reason == "length"
+            answer = {"id": row["id"], "variant": name, "answer": text, "cut": cut}
+            out.write(json.dumps(answer) + "\n")
         out.flush()
-        finished += len(chunk)
+        finished += len(chunk) * len(names)
         part = progress.with_suffix(".part")
         print(f"answered {finished} of {total} ({variant})", flush=True)
         part.write_text(json.dumps({"step": finished, "total_steps": total, "stage": "answer"}))

@@ -24,6 +24,9 @@ def _parser() -> argparse.ArgumentParser:
   train.add_argument("--epochs", type=float, default=1.0)
   train.add_argument("--continue-from", default="", help="start from this finished run's adapter")
   train.add_argument("--lr", type=float, default=1e-4, help="learning rate (5e-5 to continue)")
+  train.add_argument(
+    "--method", choices=("sft", "dpo"), default="sft", help="dpo: pairs on top of --continue-from"
+  )
   train.add_argument("--steps", type=int, default=0, help=">0 trains this many steps (smoke)")
   train.add_argument("--max-price", type=float, default=12.0, help="R$ per hour ceiling")
   train.add_argument(
@@ -39,6 +42,7 @@ def _parser() -> argparse.ArgumentParser:
   scoring = commands.add_parser("score", help="answer the baseline test set on a rented GPU")
   scoring.add_argument("--run", required=True, help="finished run whose adapter answers")
   scoring.add_argument("--prompts", type=Path, help=f"default: <data_dir>/{PROMPTS}")
+  scoring.add_argument("--samples", type=int, default=0, help=">0: sampled adapter answers only")
   for option in ("--max-price", "--disk-timeout"):
     scoring.add_argument(option, type=float, default=12.0 if option == "--max-price" else 45.0)
   scoring.add_argument("--approve-create", action="store_true")
@@ -63,6 +67,7 @@ def main(argv: list[str] | None = None) -> int:
       delete_when_done=args.delete_when_done,
       disk_timeout_minutes=args.disk_timeout,
       continue_from=args.run,
+      samples=args.samples,
     )
     return score(plan, settings.data_dir)
   data: Path | None = args.data
@@ -81,7 +86,11 @@ def main(argv: list[str] | None = None) -> int:
     disk_timeout_minutes=args.disk_timeout,
     continue_from=args.continue_from,
     learning_rate=args.lr,
+    method=args.method,
   )
+  if plan.method == "dpo" and not plan.continue_from:
+    print("--method dpo needs --continue-from <finished run>", file=sys.stderr)
+    return 2
   code = run(plan, settings.data_dir)
   print(f"Progress: {settings.data_dir / 'lab/gpu-session/session.json'}")
   return code

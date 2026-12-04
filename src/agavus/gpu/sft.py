@@ -15,7 +15,9 @@ import os
 import random
 import shutil
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import TypedDict
 
 import torch
 from datasets import Dataset
@@ -30,6 +32,7 @@ from transformers import (
   TrainerState,
   TrainingArguments,
 )
+from trl.trainer.dpo_trainer import DPOTrainer
 from trl.trainer.sft_config import SFTConfig
 from trl.trainer.sft_trainer import SFTTrainer
 
@@ -45,11 +48,18 @@ def write_json(path: Path, document: Row) -> None:
   os.replace(part, path)
 
 
-def split(lines: list[str]) -> tuple[list[Row], list[Row]]:
-  """(train, validation) chat rows: a fixed seed-0 shuffle, first VALID_ROWS validate."""
-  rows: list[Row] = [{"messages": json.loads(line)["messages"]} for line in lines if line.strip()]
+def split(
+  lines: list[str], keys: tuple[str, ...] = ("messages",), valid: int = VALID_ROWS
+) -> tuple[list[Row], list[Row]]:
+  """(train, validation) rows with only `keys`: a fixed seed-0 shuffle, the first `valid`
+  validate. dpo.py splits its preference pairs the same way."""
+  rows: list[Row] = []
+  for line in lines:
+    if line.strip():
+      row = json.loads(line)
+      rows.append({key: row[key] for key in keys})
   random.Random(0).shuffle(rows)
-  return rows[VALID_ROWS:], rows[:VALID_ROWS]
+  return rows[valid:], rows[:valid]
 
 
 def now() -> str:
@@ -132,67 +142,119 @@ class Progress(TrainerCallback):
       self.history.append({"step": step, "loss": None, "validation_loss": validation})
 
 
-def options() -> argparse.Namespace:
+def arguments(lr: float, eval_every: int) -> argparse.ArgumentParser:
+  """The options sft.py and dpo.py share."""
   parser = argparse.ArgumentParser()
   parser.add_argument("--model", required=True)
   parser.add_argument("--data", required=True, type=Path)
   parser.add_argument("--out", required=True, type=Path)
   parser.add_argument("--epochs", type=float, default=1.0)
   parser.add_argument("--steps", type=int, default=0, help=">0 overrides epochs (smoke test)")
-  parser.add_argument("--lr", type=float, default=1e-4)
+  parser.add_argument("--lr", type=float, default=lr)
+  parser.add_argument("--eval-every", type=int, default=eval_every)
+  return parser
+
+
+def options() -> argparse.Namespace:
+  parser = arguments(1e-4, 100)
   parser.add_argument("--rank", type=int, default=32)
   parser.add_argument("--seq", type=int, default=4096)  # v2 legal rows reach ~3.7k tokens
-  parser.add_argument("--eval-every", type=int, default=100)
   parser.add_argument("--init-adapter", type=Path, help="continue from this LoRA adapter")
   return parser.parse_args()
 
 
-def config(args: argparse.Namespace) -> SFTConfig:
-  """Recipe H's settings: effective batch 8, cosine LR, loss on assistant replies only."""
-  quantized = torch.cuda.is_available()
+def lora(rank: int, alpha: int, targets: list[str] | str = "all-linear") -> LoraConfig:
+  return LoraConfig(
+    r=rank,
+    lora_alpha=alpha,
+    lora_dropout=0.05,
+    bias="none",
+    task_type="CAUSAL_LM",
+    target_modules=targets,
+  )
+
+
+def loading() -> dict[str, object]:
+  """How the trainer loads Gemma 4: 4-bit NF4 on a GPU, bf16 without one."""
   load: dict[str, object] = {"dtype": torch.bfloat16}
-  if quantized:
+  if torch.cuda.is_available():
     load["quantization_config"] = BitsAndBytesConfig(
       load_in_4bit=True,
       bnb_4bit_quant_type="nf4",
       bnb_4bit_compute_dtype=torch.bfloat16,
       bnb_4bit_use_double_quant=True,
     )
+  return load
+
+
+class Shared(TypedDict):
+  """Trainer settings sft.py and dpo.py share, typed so both configs accept them."""
+
+  output_dir: str
+  num_train_epochs: float
+  max_steps: int
+  learning_rate: float
+  lr_scheduler_type: str
+  warmup_steps: int
+  per_device_train_batch_size: int
+  per_device_eval_batch_size: int
+  gradient_accumulation_steps: int
+  bf16: bool
+  logging_steps: int
+  eval_strategy: str
+  eval_steps: int
+  save_steps: int
+  save_total_limit: int
+  optim: str
+  report_to: str
+  seed: int
+  model_init_kwargs: dict[str, object]
+
+
+def shared(args: argparse.Namespace) -> Shared:
+  """Recipe H's settings both trainers use: effective batch 8, cosine LR, 8-bit Adam on GPU."""
+  return {
+    "output_dir": str(args.out),
+    "num_train_epochs": args.epochs,
+    "max_steps": args.steps if args.steps > 0 else -1,
+    "learning_rate": args.lr,
+    "lr_scheduler_type": "cosine",
+    "warmup_steps": 10,
+    "per_device_train_batch_size": 1,  # one 4k-token row fits where two 2k ones did
+    "per_device_eval_batch_size": 1,
+    "gradient_accumulation_steps": 8,
+    "bf16": True,
+    "logging_steps": 5,
+    "eval_strategy": "steps",
+    "eval_steps": args.eval_every,
+    "save_steps": args.eval_every,
+    "save_total_limit": 2,
+    "optim": "adamw_8bit" if torch.cuda.is_available() else "adamw_torch",
+    "report_to": "none",
+    "seed": 0,
+    "model_init_kwargs": loading(),
+  }
+
+
+def config(args: argparse.Namespace) -> SFTConfig:
+  """Loss on assistant replies only; the best checkpoint by validation loss is kept."""
   return SFTConfig(
-    output_dir=str(args.out),
-    num_train_epochs=args.epochs,
-    max_steps=args.steps if args.steps > 0 else -1,
-    learning_rate=args.lr,
-    lr_scheduler_type="cosine",
-    warmup_steps=10,
-    per_device_train_batch_size=1,  # one 4k-token row fits where two 2k ones did
-    per_device_eval_batch_size=1,
-    gradient_accumulation_steps=8,
+    **shared(args),
     activation_checkpointing=True,
-    bf16=True,
     max_length=args.seq,
-    logging_steps=5,
-    eval_strategy="steps",
-    eval_steps=args.eval_every,
     eval_on_start=args.init_adapter is not None,  # the starting point's validation loss
     load_best_model_at_end=True,
     metric_for_best_model="eval_loss",
     greater_is_better=False,
-    save_steps=args.eval_every,
-    save_total_limit=2,
-    optim="adamw_8bit" if quantized else "adamw_torch",
-    report_to="none",
     assistant_only_loss=True,
     remove_unused_columns=False,
-    seed=0,
-    model_init_kwargs=load,
   )
 
 
-def start_from(model: object, adapter: Path) -> None:
-  """Load a finished adapter's LoRA weights into the fresh one (same rank and targets)."""
+def start_from(model: object, adapter: Path, name: str = "default") -> None:
+  """Load a finished adapter's LoRA weights into adapter `name` (same rank and targets)."""
   state = load_file(str(adapter / "adapter_model.safetensors"))
-  result = set_peft_model_state_dict(model, state)
+  result = set_peft_model_state_dict(model, state, adapter_name=name)
   unexpected = getattr(result, "unexpected_keys", [])
   if unexpected:
     raise ValueError(f"starting adapter does not match: {len(unexpected)} unexpected weights")
@@ -222,47 +284,66 @@ def save_best(
   tokenizer.save_pretrained(str(target))
 
 
+def newest_checkpoint(out: Path) -> str | None:
+  found = sorted(out.glob("checkpoint-*"), key=lambda path: int(path.name[11:]))
+  return str(found[-1]) if found else None
+
+
+def finished(out: Path) -> bool:
+  """Create the run folder; True when its DONE marker says there is nothing left to do."""
+  out.mkdir(parents=True, exist_ok=True)
+  if (out / "DONE").exists():
+    print("ALREADY_DONE", out)
+    return True
+  return False
+
+
+def train_and_save(
+  trainer: SFTTrainer | DPOTrainer,
+  progress: Progress,
+  out: Path,
+  save: Callable[[float | None], None],
+) -> None:
+  """Train (resuming from the newest checkpoint), evaluate, `save` with the final validation
+  loss, then write DONE; a failure is published before it propagates."""
+  try:
+    trainer.train(resume_from_checkpoint=newest_checkpoint(out))
+    progress.publish(trainer.state, "evaluating")
+    final = number(trainer.evaluate().get("eval_loss"))
+    progress.last["validation_loss"] = final
+    save(final)
+  except BaseException:
+    progress.publish(trainer.state, "failed")
+    raise
+  progress.publish(trainer.state, "complete")
+  (out / "DONE").write_text(json.dumps(progress.last), encoding="utf-8")
+  print("ADAPTER_SAVED", out / "adapter")
+
+
 def main() -> None:
   args = options()
-  args.out.mkdir(parents=True, exist_ok=True)
-  if (args.out / "DONE").exists():
-    print("ALREADY_DONE", args.out)
+  if finished(args.out):
     return
   train, valid = split(args.data.read_text(encoding="utf-8").splitlines())
   progress = Progress(args.out / "progress.json", args.out.name)
   tokenizer = AutoTokenizer.from_pretrained(args.model)
-  lora = LoraConfig(
-    r=args.rank,
-    lora_alpha=args.rank,
-    lora_dropout=0.05,
-    bias="none",
-    task_type="CAUSAL_LM",
-    target_modules="all-linear",
-  )
   trainer = SFTTrainer(
     model=args.model,
     args=config(args),
     train_dataset=Dataset.from_list(train),
     eval_dataset=Dataset.from_list(valid),
-    peft_config=lora,
+    peft_config=lora(args.rank, args.rank),
     processing_class=tokenizer,
     callbacks=[progress],
   )
-  checkpoints = sorted(args.out.glob("checkpoint-*"), key=lambda path: int(path.name[11:]))
-  if args.init_adapter is not None and not checkpoints:
+  checkpoint = newest_checkpoint(args.out)
+  if args.init_adapter is not None and checkpoint is None:
     start_from(trainer.model, args.init_adapter)
-  try:
-    trainer.train(resume_from_checkpoint=str(checkpoints[-1]) if checkpoints else None)
-    progress.publish(trainer.state, "evaluating")
-    final = number(trainer.evaluate().get("eval_loss"))
-    progress.last["validation_loss"] = final
+
+  def save(final: float | None) -> None:
     save_best(trainer, tokenizer, args, starting_loss(progress.history), final)
-  except BaseException:
-    progress.publish(trainer.state, "failed")
-    raise
-  progress.publish(trainer.state, "complete")
-  (args.out / "DONE").write_text(json.dumps(progress.last), encoding="utf-8")
-  print("ADAPTER_SAVED", args.out / "adapter")
+
+  train_and_save(trainer, progress, args.out, save)
 
 
 if __name__ == "__main__":

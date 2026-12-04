@@ -118,11 +118,11 @@ def restore_adapter(run: str) -> str:
   )
 
 
-def start_training(run: str, flags: str) -> str:
+def start_training(run: str, flags: str, script: str = "sft.py") -> str:
   """Train inside a tmux session, so it keeps going when SSH drops; attach to watch it."""
   folder = run_dir(run)
   train = (
-    f"cd {WORK} && HF_HOME={ROOT}/hf {VENV} sft.py --model {MODEL_DIR} "
+    f"cd {WORK} && HF_HOME={ROOT}/hf {VENV} {script} --model {MODEL_DIR} "
     f"--data data/train.jsonl --out {folder} {flags} >> {folder}/train.log 2>&1"
   )
   return (
@@ -131,13 +131,14 @@ def start_training(run: str, flags: str) -> str:
   )
 
 
-def start_answers(run: str, adapter_run: str) -> str:
+def start_answers(run: str, adapter_run: str, samples: int = 0) -> str:
   """Answer the baseline prompts in a tmux session, written like a training run's folder."""
   folder = run_dir(run)
   answer = (
     f"cd {WORK} && HF_HOME={ROOT}/hf {VLLM} answer.py --model {MODEL_DIR} "
     f"--adapter {run_dir(adapter_run)}/adapter --prompts data/baseline-prompts.jsonl "
-    f"--out {folder}/answers.jsonl >> {folder}/train.log 2>&1"
+    f"--out {folder}/answers.jsonl{f' --samples {samples}' * bool(samples)} "
+    f">> {folder}/train.log 2>&1"
   )
   return (
     "command -v tmux >/dev/null || (apt-get update -qq && apt-get install -y -qq tmux); "

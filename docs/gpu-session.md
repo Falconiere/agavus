@@ -59,7 +59,20 @@ Scoring runs on vLLM, installed by the setup stage in its own `vllm-venv` beside
 venv. It batches the 256 answers in about 10 minutes, where one-at-a-time transformers
 generation took 1.5 hours. Scores up to Agathe v2.1 came from transformers. Greedy text differs
 between the two engines, so compare base and adapter within one scoring run, never across that
-switch. Prompts reach about 4,000 tokens; the bf16 weights leave room for 6,144-token sequences.
+switch. Named-search prompts reach about 6,100 tokens; the scorer allows 7,168, and vLLM fits
+at most about 8,100 beside the bf16 weights on a 5090.
+
+## Preference rounds (DPO, 2026-12-03)
+
+`score --samples 3 --prompts <data_dir>/lab/eval/dpo-v1-prompts.jsonl --run <adapter run>` has
+only the adapter answer, three times per prompt at the chat's temperature, and marks answers
+cut at the token limit. `python -m agavus.model.preference prompts` writes those prompts
+(training questions only, with named-search excerpts in a 9,000-character budget) and `pairs
+--answers <file>` judges the samples with two OpenRouter models and writes `lab/dpo/v1/
+pairs.jsonl`. `train --method dpo --continue-from <adapter run> --data <pairs> --lr 5e-6` then
+runs `dpo.py`: TRL's DPO on a LoRA initialised from that adapter, with a frozen copy named
+`ref` as the reference, so the pull is toward the starting adapter, not Gemma 4 alone. The run
+is named `<adapter run>-dpo-<pairs sha>-e1` and scores like any other.
 
 ## Which GPUs
 
