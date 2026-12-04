@@ -69,6 +69,7 @@ class Plan:
   samples: int = 0  # scoring: >0 samples the adapter that many times per prompt instead
   answer_tokens: int = 0  # scoring: answer length limit; 0 keeps answer.py's (the chat's)
   blend: tuple[tuple[str, float], ...] = ()  # scoring: finished runs merged as `continue_from`
+  thinking: bool = False  # scoring: Gemma 4 thinks first; the judges see only the answer
 
   def run_name(self, data_sha: str) -> str:
     """Same data, length and start = same run, so a re-run resumes instead of starting over."""
@@ -396,15 +397,15 @@ def _blend(ctx: Context) -> None:
   box.run(remote.blend_adapters(plan.continue_from, plan.blend), timeout=900)
 
 
-def known_base(answers: Path, prompts: Path, tokens: int, run: str) -> str:
+def known_base(answers: Path, prompts: Path, tokens: int, run: str, thinking: bool = False) -> str:
   """Gemma 4's own answers to `prompts` from an earlier scoring run at the same answer limit, as
   JSONL lines, or '' when no earlier run covers every prompt. Greedy decoding on the same
   weights repeats them, so a new run need not spend GPU time on them again."""
   stem = prompts.stem.removesuffix("-prompts")
   ids = {json.loads(line)["id"] for line in prompts.read_text().splitlines() if line.strip()}
-  limit = f"-t{tokens}" if tokens else ""
+  limit = (f"-t{tokens}" if tokens else "") + ("-think" if thinking else "")
   for path in sorted(answers.glob(f"{stem}-*.jsonl")):
-    found = re.search(r"-t\d+$", path.stem)
+    found = re.search(r"(?:-t\d+)?(?:-think)?$", path.stem)
     if path.stem == run or (found.group() if found else "") != limit:
       continue
     rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
@@ -425,14 +426,20 @@ def _answer(ctx: Context) -> Outcome:
       ""
       if plan.samples
       else known_base(
-        ctx.tracker.data_dir / ANSWERS, plan.data, plan.answer_tokens, ctx.tracker.run
+        ctx.tracker.data_dir / ANSWERS,
+        plan.data,
+        plan.answer_tokens,
+        ctx.tracker.run,
+        plan.thinking,
       )
     )
     if known and not ctx.remote().run(f"test -e {out} && echo yes || true").strip():
       ctx.tracker.note("Reusing Gemma 4's answers from an earlier run; only the adapter answers")
       ctx.remote().run(f"mkdir -p $(dirname {out}) && cat > {out}", stdin=known.encode())
     ctx.remote().run(
-      remote.start_answers(ctx.tracker.run, plan.continue_from, plan.samples, plan.answer_tokens)
+      remote.start_answers(
+        ctx.tracker.run, plan.continue_from, plan.samples, plan.answer_tokens, plan.thinking
+      )
     )
 
   return _follow(ctx, start, "answered every test question")
@@ -479,7 +486,7 @@ def score(plan: Plan, data_dir: Path) -> int:
   # The prompt set names the run ('baseline-v1-prompts' -> 'baseline-v1', 'baseline-v1-named-
   # prompts' -> 'baseline-v1-named'), so other prompts never reuse or overwrite earlier answers.
   name = f"{plan.data.stem.removesuffix('-prompts')}-{plan.continue_from}"
-  name += f"-t{plan.answer_tokens}" * bool(plan.answer_tokens)
+  name += f"-t{plan.answer_tokens}" * bool(plan.answer_tokens) + "-think" * plan.thinking
   tracker = Tracker(data_dir=data_dir, run=name)
   for row in tracker.stages:
     if row["key"] in SCORE_TEXT:

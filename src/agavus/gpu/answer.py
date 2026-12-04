@@ -30,6 +30,18 @@ TEMPERATURE = 0.7  # the chat's (agavus.server.gemma), so samples are what users
 type Row = dict[str, object]
 
 
+def split_thought(text: str) -> tuple[str, str]:
+  """(thought, answer) of a Gemma 4 reply generated with thinking on and special tokens kept:
+  `<|channel>thought\n...<channel|>answer`. A reply cut inside its thought has no answer."""
+  opened, closed = "<|channel>", "<channel|>"
+  if closed in text:
+    thought, answer = text.split(closed, 1)
+    return thought.replace(opened, "", 1).removeprefix("thought").strip(), answer.strip()
+  if opened in text:
+    return text.replace(opened, "", 1).removeprefix("thought").strip(), ""
+  return "", text.strip()
+
+
 def done_keys(out: Path) -> set[tuple[str, str]]:
   """(id, variant) pairs already answered in `out`."""
   if not out.exists():
@@ -46,6 +58,7 @@ def main() -> None:
   parser.add_argument("--out", required=True, type=Path)
   parser.add_argument("--samples", type=int, default=0, help=">0: sampled adapter answers only")
   parser.add_argument("--max-new-tokens", type=int, default=MAX_NEW_TOKENS)
+  parser.add_argument("--thinking", action="store_true", help="Gemma 4 thinks before answering")
   args = parser.parse_args()
   rows: list[Row] = [json.loads(line) for line in args.prompts.read_text().splitlines() if line]
   done = done_keys(args.out)
@@ -67,11 +80,19 @@ def main() -> None:
     names = [f"s{n}" for n in range(args.samples)]
     passes = [("agathe", names)]
     params = vllm.SamplingParams(
-      n=args.samples, temperature=TEMPERATURE, seed=0, max_tokens=args.max_new_tokens
+      n=args.samples,
+      temperature=TEMPERATURE,
+      seed=0,
+      max_tokens=args.max_new_tokens,
+      skip_special_tokens=not args.thinking,
     )
   else:
     passes = [(variant, [variant]) for variant in VARIANTS]
-    params = vllm.SamplingParams(temperature=0.0, max_tokens=args.max_new_tokens)
+    params = vllm.SamplingParams(
+      temperature=0.0, max_tokens=args.max_new_tokens, skip_special_tokens=not args.thinking
+    )
+  # The thought markers are special tokens: kept with thinking on, so the thought can be split.
+  template = {"enable_thinking": args.thinking}
   progress = args.out.parent / "progress.json"
   total = len(rows) * sum(len(names) for _, names in passes)
   finished = len(done)
@@ -85,11 +106,15 @@ def main() -> None:
           params,
           lora_request=adapter if variant == "agathe" else None,
           use_tqdm=False,
+          chat_template_kwargs=template,
         )
         for row, output in zip(chunk, outputs, strict=True):
           for name, choice in zip(names, output.outputs, strict=True):
-            text, cut = str(choice.text).strip(), choice.finish_reason == "length"
+            thought, text = split_thought(str(choice.text))
+            cut = choice.finish_reason == "length"
             answer = {"id": row["id"], "variant": name, "answer": text, "cut": cut}
+            if args.thinking:
+              answer["thought"] = thought
             out.write(json.dumps(answer) + "\n")
         out.flush()
         finished += len(chunk) * len(names)

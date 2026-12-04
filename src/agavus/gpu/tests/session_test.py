@@ -98,6 +98,11 @@ def test_gemma_answers_are_reused_only_from_a_run_at_the_same_limit(tmp_path: Pa
     json.dumps({"id": i, "variant": "base", "answer": f"base {i}"}) for i in "ab"
   ]
   assert known_base(tmp_path, prompts, 0, "baseline-v1-named2-z") == ""  # never its own run
+  assert known_base(tmp_path, prompts, 0, "new", thinking=True) == ""  # thinking answers differ
+  run("baseline-v1-named2-w-think", "ab")
+  assert known_base(tmp_path, prompts, 0, "new", thinking=True).count('"base"') == len("ab")
+  assert "--thinking " in remote.start_answers("x-think", "x", 0, 1200, thinking=True)
+  assert "--thinking" not in remote.start_answers("x", "x")
 
 
 def test_training_message_reads_like_a_sentence() -> None:
