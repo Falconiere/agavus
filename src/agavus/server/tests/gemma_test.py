@@ -3,7 +3,17 @@
 import json
 
 from agavus.model.law_search import Hit
-from agavus.server.gemma import HISTORY, SYSTEM, Gemma, chosen, deltas, request
+from agavus.server.gemma import (
+  CONTEXT,
+  HISTORY,
+  MAX_TOKENS,
+  SYSTEM,
+  Gemma,
+  chosen,
+  deltas,
+  request,
+  tokens,
+)
 
 LMP = "Lei nº 11.340, de 7 de agosto de 2006"
 PROMPT_TOKENS = 2609
@@ -22,6 +32,24 @@ def test_the_last_turn_carries_the_excerpts_and_old_turns_are_trimmed() -> None:
   assert len(messages) == 1 + HISTORY + 1 and messages[1]["content"] == "pergunta 4"
   last = messages[-1]["content"]
   assert last.startswith(f"[1] {LMP}, art. 19:\n") and last.endswith("Como revogar a medida?")
+
+
+def test_a_long_conversation_drops_its_oldest_exchanges_before_any_excerpt() -> None:
+  long = "O juiz deferiu a medida e eu quero entender os próximos passos do processo. " * 60
+  earlier = [("user" if n % 2 == 0 else "assistant", f"{n} {long}") for n in range(6)]
+  messages, shown = request([*earlier, ("user", "Como revogar a medida?")], _search)
+  assert shown == [REVIEW] and tokens(messages) <= CONTEXT - MAX_TOKENS
+  kept = messages[1:-1]
+  assert 0 < len(kept) < HISTORY and kept[0]["role"] == "user"
+  assert kept[-1]["content"].startswith("5 ")  # the newest exchange stays
+
+
+def test_excerpts_past_the_window_drop_from_the_lowest_ranked() -> None:
+  article = "Art. 22. Constatada a prática de violência doméstica, o juiz poderá aplicar medidas. "
+  many = [Hit(f"lmp, art. {n}", LMP, str(n), article * 20) for n in range(40)]
+  messages, shown = request([("user", "Como revogar a medida?")], lambda _: many)
+  assert tokens(messages) <= CONTEXT - MAX_TOKENS
+  assert 0 < len(shown) < len(many) and shown == many[: len(shown)]
 
 
 def test_stream_events_become_text_pieces_and_usage() -> None:

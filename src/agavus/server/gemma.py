@@ -11,6 +11,7 @@ import json
 import urllib.request
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
+from math import ceil
 from time import perf_counter
 
 from agavus.model.law_search import Hit
@@ -33,8 +34,13 @@ SYSTEM = (
 )
 TEMPERATURE = 0.7  # the owner asked for creative answers; citations stay bound to the excerpts
 MAX_TOKENS = 900
-HISTORY = 6  # earlier turns kept, so excerpts, history and answer fit the server's window
-CONTEXT = 6144  # the server's --max-model-len (data/lab/gpu-session/teacher.py)
+HISTORY = 6  # earlier turns kept at most; `request` drops more when the window is full
+CONTEXT = 7168  # the server's --max-model-len (data/lab/gpu-session/teacher.py), as the scorer's
+# shortcut: a character estimate, not Gemma's tokenizer. Long pt-BR prompts and answers run
+# 2.74-4 characters a token (median 3.5, 2026-12-04), so this overestimates by up to ~25%;
+# ask vLLM's /tokenize instead if trimming starts too early.
+CHARS_PER_TOKEN = 2.7
+MESSAGE_TOKENS = 8  # chat-template tokens around each message
 UNAVAILABLE = "O modelo da Agathe não respondeu agora. Tente de novo em instantes."
 type Hits = Callable[[str], Sequence[Hit]]
 
@@ -62,13 +68,30 @@ def chosen(gemma: Gemma, turns: Sequence[tuple[str, str]]) -> str:
   return gemma.model if gemma.in_scope(asked) else gemma.base
 
 
+def tokens(messages: Sequence[dict[str, str]]) -> int:
+  """At least the prompt tokens of these messages (see CHARS_PER_TOKEN)."""
+  return sum(MESSAGE_TOKENS + ceil(len(m["content"]) / CHARS_PER_TOKEN) for m in messages)
+
+
 def request(turns: Sequence[tuple[str, str]], hits: Hits) -> tuple[list[dict[str, str]], list[Hit]]:
-  """Chat-completion messages (system, recent history, excerpts + question) and the excerpts."""
+  """Chat-completion messages (system, recent history, excerpts + question) and the excerpts.
+
+  The prompt leaves MAX_TOKENS of the window for the answer: the oldest exchanges go first, as
+  the excerpts belong to the question asked now, then the lowest-ranked excerpts."""
   *earlier, (_, question) = turns
   found = list(hits(question))
   history = [{"role": role, "content": text} for role, text in earlier[-HISTORY:]]
-  last = {"role": "user", "content": with_context(question, found)}
-  return [{"role": "system", "content": SYSTEM}, *history, last], found
+
+  def messages() -> list[dict[str, str]]:
+    last = {"role": "user", "content": with_context(question, found)}
+    return [{"role": "system", "content": SYSTEM}, *history, last]
+
+  while tokens(messages()) > CONTEXT - MAX_TOKENS and (history or found):
+    if history:
+      history = history[2:]  # one user + assistant exchange, so the roles still alternate
+    else:
+      found.pop()
+  return messages(), found
 
 
 def deltas(lines: Iterable[bytes], usage: dict[str, int]) -> Iterator[str]:
