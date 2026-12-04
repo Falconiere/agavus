@@ -46,13 +46,18 @@ SETUP = (
 
 WEIGHTS_OK = f"cat {MODEL_DIR}/.sha256 2>/dev/null || true"
 
+MODEL_URL = f"https://huggingface.co/{MODEL_REPO}/resolve/main/model.safetensors"
 WEIGHTS = (
   "set -e; "
   + _PAUSED
   + _UV
-  + f"uvx --from huggingface_hub hf download {MODEL_REPO} --include '*.json' "
-  + "--include '*.safetensors' --include '*.model' --include '*.jinja' --include 'tokenizer*' "
-  + f"--local-dir {MODEL_DIR} > /dev/null; "
+  + f"uvx --from huggingface_hub hf download {MODEL_REPO} --include '*.json' --include '*.model' "
+  + f"--include '*.jinja' --include 'tokenizer*' --local-dir {MODEL_DIR} > /dev/null; "
+  # The 24 GB file over one stream stalled at 11 GB from Slovakia, and hf_xet reached 5.6 MB/s;
+  # 16 ranged connections took 6 minutes (2026-12-04).
+  + "command -v aria2c >/dev/null || (apt-get update -qq && apt-get install -y -qq aria2); "
+  + "aria2c -q -x 16 -s 16 -k 32M -c --file-allocation=none "
+  + f"-d {MODEL_DIR} -o model.safetensors {MODEL_URL}; "
   + f"sum=$(sha256sum {MODEL_DIR}/model.safetensors | cut -d' ' -f1); "
   + f'test "$sum" = {MODEL_SHA256} || {{ echo "checksum mismatch: $sum"; exit 1; }}; '
   + f"echo $sum > {MODEL_DIR}/.sha256; echo $sum"
