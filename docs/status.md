@@ -40,6 +40,13 @@ conversation the area router rejects (the three-way rule's `reject`) to Gemma 4 
 because v2.3 answers general civil law (OAB) better than the base model, 3.89 against 3.61,
 where v2.1 and v2.2 answered it worse (docs/evals.md).
 
+`--gemma-thinking` turns on Gemma 4's thinking mode: she reasons before answering, the chat shows
+the thought folded above the answer ("Raciocínio"), and the reply budget grows from 900 to 2,000
+tokens. v2.3 was trained without thinking, so its thought is untrained (2026-12-04). The excerpts
+come from the named search (`agavus.model.named_search`, 2-5 s a question on the MacBook); since
+2026-12-04 the chat runs on the MacBook, and Agathe can be served there with `mlx_lm.server`
+(`data/lab/chat/serve_agathe.sh`) as well as on a rented GPU.
+
 A name answers 502 while its process is stopped.
 
 ## What the page shows

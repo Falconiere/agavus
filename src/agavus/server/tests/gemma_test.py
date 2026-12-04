@@ -12,6 +12,7 @@ from agavus.server.gemma import (
   chosen,
   counter,
   deltas,
+  reply_tokens,
   request,
   tokens,
 )
@@ -70,9 +71,11 @@ def test_the_search_reads_the_recent_turns_for_a_follow_up() -> None:
   assert seen == [("E agora?", turns[:2])]
 
 
-def test_stream_events_become_text_pieces_and_usage() -> None:
+def test_stream_events_become_thought_and_text_pieces_and_usage() -> None:
   events = [
     {"choices": [{"delta": {"role": "assistant"}}]},
+    {"choices": [{"delta": {"reasoning": "A pessoa pede revisão; "}}]},
+    {"choices": [{"delta": {"reasoning_content": "o art. 19 cabe."}}]},
     {"choices": [{"delta": {"content": "Pelo art. 19, "}}]},
     {"choices": [{"delta": {"content": "o juiz pode rever."}}]},
     {"choices": [], "usage": {"prompt_tokens": PROMPT_TOKENS, "completion_tokens": 9}},
@@ -80,8 +83,19 @@ def test_stream_events_become_text_pieces_and_usage() -> None:
   lines = [f"data: {json.dumps(event)}\n".encode() for event in events]
   usage: dict[str, int] = {}
   pieces = list(deltas([*lines, b"\n", b"data: [DONE]\n"], usage))
-  assert pieces == ["Pelo art. 19, ", "o juiz pode rever."]
+  assert pieces == [
+    ("thinking", "A pessoa pede revisão; "),
+    ("thinking", "o art. 19 cabe."),
+    ("text", "Pelo art. 19, "),
+    ("text", "o juiz pode rever."),
+  ]
   assert usage["prompt_tokens"] == PROMPT_TOKENS
+
+
+def test_thinking_gets_a_larger_reply_budget() -> None:
+  plain = Gemma("http://x", "agathe", _search)
+  assert reply_tokens(plain) == MAX_TOKENS
+  assert reply_tokens(Gemma("http://x", "agathe", _search, thinking=True)) > MAX_TOKENS
 
 
 def test_out_of_scope_questions_go_to_the_base_model() -> None:

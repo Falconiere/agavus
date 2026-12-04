@@ -69,11 +69,26 @@ function showSources(article, sources) {
   article.append(box);
 }
 
-function showMessage(role, text, sources) {
+// Agathe's thought, when she thinks before answering: folded above the answer, open while it streams.
+function thoughtBox(article, text = "", open = false) {
+  const details = document.createElement("details");
+  details.className = "thinking";
+  details.open = open;
+  const summary = document.createElement("summary");
+  summary.textContent = "Raciocínio";
+  const body = document.createElement("div");
+  body.textContent = text;
+  details.append(summary, body);
+  article.prepend(details);
+  return body;
+}
+
+function showMessage(role, text, sources, thinking) {
   const article = document.createElement("article");
   article.className = "message " + role;
   article.setAttribute("aria-label", role === "user" ? "Você" : "Agathe");
   article.textContent = text.trimStart();
+  if (thinking) thoughtBox(article, thinking.trim());
   showSources(article, sources);
   transcript.append(article);
   return article;
@@ -94,7 +109,7 @@ function render() {
   transcript.replaceChildren();
   if (!chat?.messages.length) transcript.append(empty);
   for (const message of chat?.messages || []) {
-    showMessage(message.role, message.text || "Fim do texto.", message.sources);
+    showMessage(message.role, message.text || "Fim do texto.", message.sources, message.thinking);
   }
   const metrics = chat?.metrics;
   if ($("#source-mode")) $("#source-mode").textContent = metrics?.document
@@ -121,7 +136,7 @@ function select(id) {
   input.focus();
 }
 
-async function generate(request, append, endpoint = "/api/continue", headers = undefined) {
+async function generate(request, append, endpoint = "/api/continue", headers = undefined, think) {
   const response = await fetch(endpoint, {
     method: "POST",
     headers: headers ?? { "Content-Type": "application/json" },
@@ -139,6 +154,10 @@ async function generate(request, append, endpoint = "/api/continue", headers = u
       for (const line of lines) {
         const event = JSON.parse(line);
         if (event.metrics) return event;
+        if (typeof event.thinking === "string") {
+          think?.(event.thinking);
+          continue;
+        }
         if (typeof event.text !== "string") throw new Error("Resposta inválida.");
         append(event.text);
       }
@@ -168,8 +187,13 @@ composer.onsubmit = async (event) => {
   $("#status").textContent = "";
   save();
   render();
-  const body = showMessage("assistant", "Continuando…");
+  const body = showMessage("assistant", "");
+  const reply = document.createElement("span");
+  reply.textContent = "Continuando…";
+  body.append(reply);
   let answer = "";
+  let thought = "";
+  let thoughtNode = null;
   try {
     const pdf = file?.type === "application/pdf";
     const document = file && !pdf ? await file.text() : "";
@@ -185,11 +209,18 @@ composer.onsubmit = async (event) => {
       : undefined;
     const { metrics, sources } = await generate(request, (piece) => {
       answer += piece;
-      body.textContent = answer.trimStart();
+      reply.textContent = answer.trimStart();
+      if (thoughtNode) thoughtNode.parentElement.open = false;
       transcript.scrollTop = transcript.scrollHeight;
-    }, endpoint, headers);
+    }, endpoint, headers, (piece) => {
+      thought += piece;
+      thoughtNode ??= thoughtBox(body, "", true);
+      thoughtNode.textContent = thought.trimStart();
+      if (!answer) reply.textContent = "Pensando…";
+      transcript.scrollTop = transcript.scrollHeight;
+    });
     chat.metrics = metrics;
-    chat.messages.push({ role: "assistant", text: answer, sources });
+    chat.messages.push({ role: "assistant", text: answer, sources, thinking: thought || undefined });
   } catch {
     chat.messages.pop();
     if (!previous) {

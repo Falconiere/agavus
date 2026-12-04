@@ -84,7 +84,7 @@ def _gemma(options: argparse.Namespace, data_dir: Path) -> Gemma:
   search = NamedSearch(
     data_dir, chat_hits(data_dir), None, meaning_hits(data_dir), precedents.lookup(data_dir)
   )
-  return Gemma(options.gemma, options.gemma_model, search.hits, base, check)
+  return Gemma(options.gemma, options.gemma_model, search.hits, base, check, options.gemma_thinking)
 
 
 def serve(arguments: Sequence[str]) -> int:
@@ -110,6 +110,9 @@ def serve(arguments: Sequence[str]) -> int:
     "--gemma", metavar="URL", help="Agathe no GPU (vLLM, ex.: http://127.0.0.1:18864)"
   )
   parser.add_argument("--gemma-model", default="agathe", help="modelo servido (padrão: agathe)")
+  parser.add_argument(
+    "--gemma-thinking", action="store_true", help="Agathe pensa antes de responder (mais lenta)"
+  )
   parser.add_argument(
     "--gemma-base",
     default="",

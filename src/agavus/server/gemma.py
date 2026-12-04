@@ -34,6 +34,7 @@ SYSTEM = (
 )
 TEMPERATURE = 0.7  # the owner asked for creative answers; citations stay bound to the excerpts
 MAX_TOKENS = 900
+THINKING_TOKENS = 2000  # with thinking on, the thought shares the answer's budget
 HISTORY = 6  # earlier turns kept at most; `request` drops more when the window is full
 CONTEXT = 7168  # the server's --max-model-len (data/lab/gpu-session/teacher.py), as the scorer's
 # The prompt is counted by the server's /tokenize; when that fails, estimated from characters:
@@ -61,6 +62,12 @@ class Gemma:
   hits: Hits
   base: str | None = None  # the served base model for out-of-scope questions
   in_scope: Callable[[str], bool] | None = None  # the area router: False only when rejected
+  thinking: bool = False  # Gemma 4's thinking mode: a separate thought precedes the answer
+
+
+def reply_tokens(gemma: Gemma) -> int:
+  """The window left for the reply: the answer, plus its thought when thinking is on."""
+  return THINKING_TOKENS if gemma.thinking else MAX_TOKENS
 
 
 def chosen(gemma: Gemma, turns: Sequence[tuple[str, str]]) -> str:
@@ -93,11 +100,13 @@ def counter(url: str, model: str) -> Count:
   return count
 
 
-def request(turns: Turns, hits: Hits, count: Count = tokens) -> tuple[Messages, list[Hit]]:
+def request(
+  turns: Turns, hits: Hits, count: Count = tokens, reply: int = MAX_TOKENS
+) -> tuple[Messages, list[Hit]]:
   """Chat-completion messages (system, recent history, excerpts + question) and the excerpts.
 
-  The prompt leaves MAX_TOKENS of the window for the answer: the oldest exchanges go first, as
-  the excerpts belong to the question asked now, then the lowest-ranked excerpts."""
+  The prompt leaves `reply` tokens of the window for the answer: the oldest exchanges go first,
+  as the excerpts belong to the question asked now, then the lowest-ranked excerpts."""
   *earlier, (_, question) = turns
   recent = earlier[-HISTORY:]
   found = list(hits(question, recent))
@@ -107,7 +116,7 @@ def request(turns: Turns, hits: Hits, count: Count = tokens) -> tuple[Messages, 
     last = {"role": "user", "content": with_context(question, found)}
     return [{"role": "system", "content": SYSTEM}, *history, last]
 
-  while count(messages()) > CONTEXT - MAX_TOKENS and (history or found):
+  while count(messages()) > CONTEXT - reply and (history or found):
     if history:
       history = history[2:]  # one user + assistant exchange, so the roles still alternate
     else:
@@ -115,8 +124,9 @@ def request(turns: Turns, hits: Hits, count: Count = tokens) -> tuple[Messages, 
   return messages(), found
 
 
-def deltas(lines: Iterable[bytes], usage: dict[str, int]) -> Iterator[str]:
-  """Text pieces of an OpenAI-compatible event stream; token usage lands in `usage`."""
+def deltas(lines: Iterable[bytes], usage: dict[str, int]) -> Iterator[tuple[str, str]]:
+  """("text" | "thinking", piece) from an OpenAI-compatible event stream; token usage lands in
+  `usage`. The thought arrives as `reasoning` (mlx_lm, newer vLLM) or `reasoning_content`."""
   for raw in lines:
     line = raw.decode("utf-8").strip()
     if not line.startswith("data: ") or line == "data: [DONE]":
@@ -125,9 +135,13 @@ def deltas(lines: Iterable[bytes], usage: dict[str, int]) -> Iterator[str]:
     if isinstance(event.get("usage"), dict):
       usage.update(event["usage"])
     choices = event.get("choices") or []
-    piece = choices[0].get("delta", {}).get("content") if choices else None
+    delta = choices[0].get("delta", {}) if choices else {}
+    thought = delta.get("reasoning") or delta.get("reasoning_content")
+    if isinstance(thought, str) and thought:
+      yield "thinking", thought
+    piece = delta.get("content")
     if isinstance(piece, str) and piece:
-      yield piece
+      yield "text", piece
 
 
 def line(value: dict[str, object]) -> bytes:
@@ -139,14 +153,16 @@ def answer(gemma: Gemma, turns: Sequence[tuple[str, str]]) -> Iterator[bytes]:
   """Stream Agathe's reply to the last user turn, then metrics and the excerpts shown."""
   began = perf_counter()
   model = chosen(gemma, turns)
-  messages, found = request(turns, gemma.hits, counter(gemma.url, model))
+  reply = reply_tokens(gemma)
+  messages, found = request(turns, gemma.hits, counter(gemma.url, model), reply)
   body = {
     "model": model,
     "messages": messages,
     "stream": True,
     "stream_options": {"include_usage": True},
     "temperature": TEMPERATURE,
-    "max_tokens": MAX_TOKENS,
+    "max_tokens": reply,
+    "chat_template_kwargs": {"enable_thinking": gemma.thinking},
   }
   call = urllib.request.Request(
     f"{gemma.url}/v1/chat/completions",
@@ -156,9 +172,9 @@ def answer(gemma: Gemma, turns: Sequence[tuple[str, str]]) -> Iterator[bytes]:
   sent, usage = "", dict[str, int]()
   try:
     with urllib.request.urlopen(call, timeout=180) as stream:
-      for piece in deltas(stream, usage):
-        sent += piece
-        yield line({"text": piece})
+      for kind, piece in deltas(stream, usage):
+        sent += piece if kind == "text" else ""
+        yield line({kind: piece})
   except (OSError, ValueError):
     yield line({"text": UNAVAILABLE})
   metrics = {

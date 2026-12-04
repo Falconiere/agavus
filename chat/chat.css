@@ -166,6 +166,14 @@ dd {
   opacity: .8;
 }
 .sources p { margin: 0 0 .25rem; font-weight: 600; }
+.thinking {
+  margin-bottom: .75rem;
+  font-size: .85rem;
+  line-height: 1.45;
+  opacity: .75;
+}
+.thinking summary { cursor: pointer; font-weight: 600; }
+.thinking div { margin-top: .35rem; white-space: pre-wrap; }
 .sources ul { margin: 0; padding-left: 1.1rem; }
 
 footer {
