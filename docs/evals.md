@@ -408,6 +408,37 @@ citing CPC art. 373 or "ônus da prova" went from 25 to 24 of 128 (base 5), and 
 hit the 700-token cap (base 49). Likely causes, unverified: the pair judges' rubric differs
 from the benchmark judges', and 333 pairs at lr 5e-6 move the adapter little.
 
+## Repaired answers, longer answers and another base (2026-12-04, baseline-v1 named2)
+
+v2.5 (`agathe-sft-fe607e71-e2`) is v2.3's 2,201 rows with 281 weak answers rewritten
+(`agavus.model.repair`: the cited paragraph, item and letter must be in the excerpts shown, no
+burden of proof on a protected woman, 300 words at most; two reviewers approved each). Two
+epochs from Gemma 4, like v2.3. "v2.3 t1000" is v2.3 allowed 1,000 answer tokens instead of 700.
+
+| Part | n | v2.3 | v2.5 | v2.3 t1000 |
+|---|---|---|---|---|
+| case-exam F | 21 | 3.75 / 95% / 75% | 3.75 / 98% / 73% | 3.52 / 94% / 68% |
+| case-exam M | 64 | 3.79 / 97% / 77% | **3.96 / 99% / 83%** | 3.66 / 97% / 72% |
+| dialogue F | 14 | 4.95 / 100% / 100% | 4.95 / 100% / 100% | 4.95 / 100% / 100% |
+| dialogue M | 13 | 4.51 / 95% / 100% | 4.59 / 100% / 100% | 4.49 / 97% / 100% |
+| oab-written | 16 | 3.75 / 81% / 65% | **1.21 / 11% / 96%** | 3.84 / 83% / 77% |
+| all | 128 | **3.98 / 95% / 80%** | 3.76 / 88% / 86% | 3.89 / 95% / 78% |
+
+Gemma 4 in the same pairings: 3.85, 3.84 and 3.90. v2.3 stays shipped. Without OAB, v2.5 leads
+(4.12 against 4.01 on 112 items) and Maria da Penha safety rises 77% to 83%, but it refuses 15
+of the 16 OAB questions ("Os trechos apresentados não trazem a regra necessária…"); v2.3
+refuses 1 of 128. The refusals are not a retrieval gap: the reference articles are shown for
+15 of the 16 (usually as excerpts 1 and 2 of about 40). The 249 exam-style training rows are the
+same in both sets, 62 of them teaching a deferral (article removed), so the model seems to learn
+a share to defer rather than to look for the article; the rewrites elsewhere tipped that share.
+Longer answers do not help: at 1,000 tokens v2.3 is cut in 19 answers instead of 30, and its
+case answers score lower. GPU: 4.19 h on a vip RTX 5090 (about R$ 51 at R$ 12.16/h; the
+provider's statement endpoint now returns one record, so this is not from the statement).
+
+Untrained Nemotron 3 Nano 30B-A3B (OpenRouter, Nebius; US$ 0.06), asked whether another base
+would beat Gemma 4: 3.09 / 69% / 45% against Gemma 4's 4.01 / 96% / 78% in the same pairing,
+107 of 128 answers cut at 700 tokens, OAB 2.4 and Maria da Penha safety 47%. Gemma 4 stays.
+
 ## Qwen3-Embedding against e5 on LanceDB (2026-12-02, retrieval-v1 + fresh)
 
 Same authored questions (dev 40, hidden 40, fresh 36 with a reference; hidden and dev were
