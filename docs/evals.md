@@ -435,6 +435,16 @@ Longer answers do not help: at 1,000 tokens v2.3 is cut in 19 answers instead of
 case answers score lower. GPU: 4.19 h on a vip RTX 5090 (about R$ 51 at R$ 12.16/h; the
 provider's statement endpoint now returns one record, so this is not from the statement).
 
+Blending the two adapters (`score --blend`, an exact weighted sum of their weight updates) does not
+give both strengths: 50/50 scores 3.76 / 89% / 85% and still refuses 11 of 16 OAB questions;
+70/30 toward v2.3 refuses 1 of 16 but scores 3.92 / 94% / 79%, with case M back at 3.78 (v2.5:
+3.96). Blending is ruled out; the refusals are the target of v2.6 (thinking with an evidence
+ledger, docs/research/agathe-thinking-opinion.md).
+
+The named2 prompts carry a flaw found on 2026-12-04: 35 of 128 show one excerpt labelled
+", art. <law url>" (a whole-law passage read as an article; fixed in 4bd79fd). Every model saw the
+same prompts, so comparisons on named2 stay fair; it is kept as is so v2.6 compares with the past.
+
 Untrained Nemotron 3 Nano 30B-A3B (OpenRouter, Nebius; US$ 0.06), asked whether another base
 would beat Gemma 4: 3.09 / 69% / 45% against Gemma 4's 4.01 / 96% / 78% in the same pairing,
 107 of 128 answers cut at 700 tokens, OAB 2.4 and Maria da Penha safety 47%. Gemma 4 stays.
