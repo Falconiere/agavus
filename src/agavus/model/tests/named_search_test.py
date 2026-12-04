@@ -10,6 +10,7 @@ from agavus.model.named_search import (
   canonical,
   law,
   law_key,
+  meaning_hit,
   number,
   ranked,
   shown,
@@ -73,3 +74,14 @@ def test_two_precedents_are_kept_apart_and_labeled_by_name() -> None:
   kept = shown([first, second, first])
   assert [hit.name for hit in kept] == ["STJ, Súmula 542", "STJ, Súmula 536"]
   assert "[2] STJ, Súmula 536:\nNão cabe transação." in with_context("Cabe?", kept)
+
+
+def test_a_whole_law_passage_is_its_ementa_never_a_url_as_article() -> None:
+  url = "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13641.htm"
+  names = {url: "Lei nº 13.641, de 3 de abril de 2018"}
+  article = meaning_hit(f"{url}, art. 1 · 2", "Art. 1º ...", names)
+  assert article is not None and (article.name, article.number) == (names[url], "1")
+  whole = meaning_hit(url, "Altera a Lei nº 11.340 ...", names)
+  assert whole is not None and (whole.name, whole.number) == (names[url], "")
+  assert with_context("Pergunta?", [whole]).startswith(f"[1] {names[url]}, ementa:")
+  assert meaning_hit(url, "Altera ...", {}) is None  # an unnamed law is left out

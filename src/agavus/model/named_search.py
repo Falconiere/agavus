@@ -28,6 +28,7 @@ from agavus.model import openrouter, precedents
 from agavus.model.baseline_set import PROMPTS, TARGET, chat_hits, prompt_row, read
 from agavus.model.chat_search import statute_names
 from agavus.model.law_search import (
+  EMENTA,
   Hit,
   _folded,
   labeled,
@@ -206,14 +207,24 @@ def meaning_hits(data_dir: Path) -> Callable[[str], list[Hit]]:
   scope = research.Scope(kinds=("statute",), limit=MEANING)
 
   def find(question: str) -> list[Hit]:
-    found = []
-    for passage in research.nearest(table, encoder, question[:2000], scope):
-      origin = passage.origin.split(" · ", 1)[0]  # fragments: "…, art. 22 · 2"
-      name, _, number = origin.rpartition(", art. ")
-      found.append(Hit(origin, names.get(name, name), number, passage.text))
-    return found
+    found = (
+      meaning_hit(p.origin, p.text, names)
+      for p in research.nearest(table, encoder, question[:2000], scope)
+    )
+    return [hit for hit in found if hit is not None]
 
   return find
+
+
+def meaning_hit(origin: str, text: str, names: dict[str, str]) -> Hit | None:
+  """A research passage as an excerpt: '<law url>, art. 22 · 2' is article 22 of that law; a
+  passage of a whole law (its preamble, no article) is the law's ementa, kept only when the law's
+  name is known (2026-12-04: one came out labelled ', art. <url>')."""
+  origin = origin.split(" · ", 1)[0]  # fragments: "…, art. 22 · 2"
+  law, _, number = origin.rpartition(", art. ")
+  if law:
+    return Hit(origin, names.get(law, law), number, text)
+  return Hit(origin, names[origin], EMENTA, text) if origin in names else None
 
 
 def withheld(data_dir: Path, db: Path) -> dict[tuple[str, str], Hit]:
