@@ -273,15 +273,28 @@ def approved(verdicts: Sequence[Row]) -> bool:
 def checked(context: Row, cache: Path) -> tuple[str, str, str]:
   """(verdict, thought, answer): 'kept', or why the trace was dropped."""
   key = str(context["id"])
-  try:
-    trace = _cached(
-      cache / "traces" / f"{key}-{salt(TEACHER)}.json",
-      lambda: openrouter.ask(
-        openrouter.MODELS[WRITER], TEACHER, _payload(context), TRACE_SCHEMA, WRITER_EFFORT
-      ),
-    )
-  except (openrouter.Failure, ValueError, KeyError) as error:
-    return f"writer failed ({type(error).__name__})", "", ""
+  trace: Row | None = None
+  failure = ""
+  # Hard questions can spend the token limit on the writer's own reasoning (2.8-3.3k of 4k
+  # tokens, 2026-12-04); those get one try with its reasoning off.
+  for effort in (WRITER_EFFORT, "none"):
+    try:
+      trace = _cached(
+        cache / "traces" / f"{key}-{salt(TEACHER)}.json",
+        partial(
+          openrouter.ask,
+          openrouter.MODELS[WRITER],
+          TEACHER,
+          _payload(context),
+          TRACE_SCHEMA,
+          effort,
+        ),
+      )
+      break
+    except (openrouter.Failure, ValueError, KeyError) as error:
+      failure = type(error).__name__
+  if trace is None:
+    return f"writer failed ({failure})", "", ""
   thought, answer = str(trace["pensamento"]).strip(), str(trace["resposta"]).strip()
   turn = cast(Messages, context["messages"])[-1]["content"]
   if len(thought) > THOUGHT_CAP or len(answer) > CAP:
