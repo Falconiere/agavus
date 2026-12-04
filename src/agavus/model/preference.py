@@ -25,10 +25,9 @@ from pathlib import Path
 from typing import cast
 
 from agavus.config.settings import load_settings
-from agavus.model import openrouter, precedents
-from agavus.model.baseline_set import chat_hits
-from agavus.model.case.situations import json_object
-from agavus.model.named_search import NamedSearch, meaning_hits
+from agavus.model import openrouter
+from agavus.model.case import situations
+from agavus.model.named_search import NamedSearch, panel_search
 from agavus.model.sft_context import QUESTION, question_of, with_context
 from agavus.model.train_set import CASE, DEFENSE, OAB, OAB_DEFER
 from agavus.model.train_set import TARGET as TRAIN_SET
@@ -211,7 +210,7 @@ def judged(
     )
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(raw, encoding="utf-8")
-  found = cast(list[Row], json_object(raw)["respostas"])
+  found = cast(list[Row], situations.json_object(raw)["respostas"])
   verdicts = {int(str(v["id"])): v for v in found}
   return [verdicts[order.index(i) + 1] for i in range(len(answers))]
 
@@ -220,9 +219,7 @@ _FINDER: list[NamedSearch] = []  # one per worker process, built by `_start`
 
 
 def _start(data: Path) -> None:
-  finder = NamedSearch(
-    data, chat_hits(data), data / "lab/named-search", meaning_hits(data), precedents.lookup(data)
-  )
+  finder = panel_search(data, data / "lab/named-search")
   finder.budget = BUDGET
   _FINDER.append(finder)
 

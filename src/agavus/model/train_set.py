@@ -171,10 +171,12 @@ def main() -> int:
   return 0
 
 
-def save(folder: Path, rows: Sequence[Messages], counts: Counter[str]) -> None:
-  """`train.jsonl` and a manifest with its SHA-256 (the run name comes from it)."""
+def save(folder: Path, rows: Sequence[Messages | dict[str, object]], counts: Counter[str]) -> None:
+  """`train.jsonl` and a manifest with its SHA-256 (the run name comes from it). A row is a
+  conversation, or a whole record when it carries more (e.g. `chat_template_kwargs`)."""
   folder.mkdir(parents=True, exist_ok=True)
-  body = "".join(json.dumps({"messages": row}, ensure_ascii=False) + "\n" for row in rows)
+  records = (row if isinstance(row, dict) else {"messages": row} for row in rows)
+  body = "".join(json.dumps(record, ensure_ascii=False) + "\n" for record in records)
   (folder / "train.jsonl").write_text(body, encoding="utf-8")
   manifest = {"rows": len(rows), "counts": dict(counts), "seed": SEED}
   manifest["sha256"] = hashlib.sha256(body.encode()).hexdigest()

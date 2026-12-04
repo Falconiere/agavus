@@ -17,14 +17,12 @@ from agavus.classify.router_store import ensure_router
 from agavus.config.settings import load_settings
 from agavus.corpus.storage import CorpusStorage
 from agavus.decide import rule
-from agavus.model import precedents
-from agavus.model.baseline_set import chat_hits
 from agavus.model.bundle import BUNDLE_FILE
 from agavus.model.chat_search import load_extractor
 from agavus.model.checkpoint import load_checkpoint
 from agavus.model.law_search import SEARCH_FILE
 from agavus.model.lora import load_base
-from agavus.model.named_search import NamedSearch, meaning_hits
+from agavus.model.named_search import panel_search
 from agavus.model.report import THREADS
 from agavus.model.tokenizer import TOKENIZER_FILE
 from agavus.retrieve.encoder import IndexEncoder, load_encoder
@@ -81,9 +79,7 @@ def _gemma(options: argparse.Namespace, data_dir: Path) -> Gemma:
   check = in_scope(data_dir) if base else None
   # The benchmark's search (docs/evals.md): a panel names the articles, the store supplies them.
   # Without an OpenRouter key it shows the plain search's hits. No cache: questions stay off disk.
-  search = NamedSearch(
-    data_dir, chat_hits(data_dir), None, meaning_hits(data_dir), precedents.lookup(data_dir)
-  )
+  search = panel_search(data_dir)
   return Gemma(options.gemma, options.gemma_model, search.hits, base, check, options.gemma_thinking)
 
 

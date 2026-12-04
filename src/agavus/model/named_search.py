@@ -323,14 +323,18 @@ class NamedSearch:
     return shown(found, [*earlier, ("user", question)], self.budget)
 
 
+def panel_search(data: Path, cache: Path | None = None) -> NamedSearch:
+  """The chat's full search: the panel's articles, close precedents and meaning hits. `cache`
+  keeps the panel's answers on disk (lab runs); the chat passes none."""
+  return NamedSearch(data, chat_hits(data), cache, meaning_hits(data), precedents.lookup(data))
+
+
 def main(argv: Sequence[str] = sys.argv[1:]) -> int:
   """Write baseline-v1 prompts whose excerpts come from the named search, beside the old ones;
   an argument names another output file under the data folder."""
   data = load_settings().data_dir
   target = data / (argv[0] if argv else NAMED_PROMPTS)
-  finder = NamedSearch(
-    data, chat_hits(data), data / "lab/named-search", meaning_hits(data), precedents.lookup(data)
-  )
+  finder = panel_search(data, data / "lab/named-search")
   rows = [
     prompt_row(item, finder.hits(item.messages[-1][1], item.messages[:-1]))
     for item in read(data / TARGET)
