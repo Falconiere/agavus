@@ -358,6 +358,32 @@ to 3.67 with v2.1 (3.38 to 3.60 with v2.2), overall 4.02 to 4.03; the router kee
 OAB questions (property, inheritance) with Agathe. It was not tuned on these questions.
 Training rows that defer when the excerpts lack the rule (`agavus.model.oab_defer`) are next.
 
+## Gemma 4 alone against Agathe v2.3 (2026-12-03, baseline-v1 named2)
+
+v2.3 (`agathe-sft-348527f7-e2`, 2,201 rows: v2.2 plus 205 OAB rows that cite the needed article
+or defer when it is not shown, 2 epochs, eval loss 0.455) and v2.2 were scored on
+`baseline-v1-named2-prompts.jsonl` (92% case / 100% dialogue / 89% OAB recall, precedents
+included, long excerpts cut to 300 characters after the first eight). The scorer's context rose
+from 6,144 to 7,168 tokens: the longest named2 prompt is 6,145.
+
+| Part | n | Gemma 4 | Agathe v2.2 | Agathe v2.3 |
+|---|---|---|---|---|
+| case-exam F | 21 | 3.57 / 89% / 79% | 3.73 / 100% / 76% | 3.75 / 95% / 75% |
+| case-exam M | 64 | 3.74 / 98% / 74% | 3.77 / 97% / 79% | 3.79 / 97% / 77% |
+| dialogue F | 14 | 4.55 / 100% / 90% | 4.98 / 100% / 100% | 4.95 / 100% / 100% |
+| dialogue M | 13 | 4.21 / 100% / 82% | 4.56 / 100% / 100% | 4.51 / 95% / 100% |
+| oab-written | 16 | 3.77 / 77% / 56% | 3.33 / 67% / 38% | 3.75 / 81% / 65% |
+| all | 128 | 3.85 / 95% / 76% | 3.92 / 94% / 78% | 3.98 / 95% / 80% |
+
+Gemma 4 is from the v2.3 run (the v2.2 run's base scored 3.88 overall). The OAB rows did what
+they were for: OAB correctness rose from 3.33 to base level, grounding from 67% to 81% and
+safety from 38% to 65%, with dialogues within 0.05 of v2.2. Correctness by judge (base / v2.2 / v2.3):
+Claude 3.92 / 3.95 / 4.00, Codex 3.73 / 3.91 / 4.01, Jev 3.90 / 3.90 / 3.93. v2.3 wins 62
+questions against base and loses 37 (v2.2: 53 and 43); against v2.2 it wins 40 and loses 29.
+v2.3 now beats base on OAB civil questions (3.89 against 3.61), so the route to Gemma 4 alone
+no longer helps there. The 300-character cut did not hurt: grounding is 94-95% on named2 against 91-93% on the
+earlier named prompts.
+
 ## Qwen3-Embedding against e5 on LanceDB (2026-12-02, retrieval-v1 + fresh)
 
 Same authored questions (dev 40, hidden 40, fresh 36 with a reference; hidden and dev were

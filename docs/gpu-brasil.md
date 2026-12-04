@@ -75,6 +75,11 @@ Use the **id** for anything destructive (names can repeat: `409 AMBIGUOUS_NAME`)
 `gpuModel` is the catalog's `gpu_key`. The first hour is charged immediately
 (refunded if provisioning fails).
 
+A **vip** machine bills differently (observed 2026-12-03, RTX 5090 at R$ 12.16/h): R$ 131.51 was
+taken at creation, R$ 12.16 hourly usage charges still followed, and deleting the machine
+returned nothing. That round cost R$ 167.99 in total. Count the upfront block as spent when
+choosing vip.
+
 ```json
 {
   "name": "agavus-lab",
