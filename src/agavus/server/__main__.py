@@ -24,11 +24,16 @@ from agavus.model.law_search import SEARCH_FILE
 from agavus.model.lora import load_base
 from agavus.model.named_search import panel_search
 from agavus.model.report import THREADS
+from agavus.model.sft_context import CONTEXT_CHARS
 from agavus.model.tokenizer import TOKENIZER_FILE
 from agavus.retrieve.encoder import IndexEncoder, load_encoder
 from agavus.retrieve.research import FOLDER, Passage, encoder_table, nearest
 from agavus.server.api import application
-from agavus.server.gemma import Gemma
+from agavus.server.gemma import CONTEXT, Gemma
+
+# A window above the GPU's 7,168 tokens (the MacBook) shows longer excerpts: up to 4,000
+# characters each, 24,000 in all (about 7k tokens, ~23 s to read at 300 tokens/s on the MacBook).
+LONG_EXCERPT, LONG_BUDGET = 4_000, 24_000
 
 
 class LocalServer(ThreadingMixIn, WSGIServer):
@@ -80,6 +85,8 @@ def _gemma(options: argparse.Namespace, data_dir: Path) -> Gemma:
   # The benchmark's search (docs/evals.md): a panel names the articles, the store supplies them.
   # Without an OpenRouter key it shows the plain search's hits. No cache: questions stay off disk.
   search = panel_search(data_dir)
+  if options.gemma_context > CONTEXT:  # room for whole articles: they are no longer cut at 1,200
+    search.budget, search.full = LONG_BUDGET, LONG_EXCERPT
   return Gemma(
     options.gemma,
     options.gemma_model,
@@ -88,6 +95,7 @@ def _gemma(options: argparse.Namespace, data_dir: Path) -> Gemma:
     check,
     options.gemma_thinking,
     options.gemma_context,
+    LONG_EXCERPT if options.gemma_context > CONTEXT else CONTEXT_CHARS,
   )
 
 

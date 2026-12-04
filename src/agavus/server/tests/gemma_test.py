@@ -9,6 +9,7 @@ from agavus.server.gemma import (
   MAX_TOKENS,
   SYSTEM,
   Gemma,
+  Limits,
   chosen,
   counter,
   deltas,
@@ -104,8 +105,17 @@ def test_a_larger_window_keeps_the_whole_long_conversation() -> None:
   earlier = _long_chat()
   turns = [*earlier, ("user", "Como revogar a medida?")]
   small, _ = request(turns, _search)
-  large, _ = request(turns, _search, window=32768)
+  large, _ = request(turns, _search, limits=Limits(window=32768))
   assert len(small) < len(large) == 1 + len(earlier) + 1
+
+
+def test_whole_articles_stay_whole_when_the_excerpt_limit_allows() -> None:
+  article = Hit("lmp, art. 19", LMP, "19", "Art. 19. " + "As medidas protetivas. " * 80)
+  cut, _ = request([("user", "Como revogar a medida?")], lambda *_: [article])
+  whole, _ = request(
+    [("user", "Como revogar a medida?")], lambda *_: [article], limits=Limits(excerpt=4000)
+  )
+  assert "…" in cut[-1]["content"] and article.text in whole[-1]["content"]
 
 
 def test_thinking_gets_a_larger_reply_budget() -> None:

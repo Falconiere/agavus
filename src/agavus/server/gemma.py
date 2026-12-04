@@ -15,7 +15,7 @@ from math import ceil
 from time import perf_counter
 
 from agavus.model.law_search import Hit
-from agavus.model.sft_context import with_context
+from agavus.model.sft_context import CONTEXT_CHARS, with_context
 
 # The owner's purpose: a firm advocate for whoever is asking, including people facing false
 # accusations; she never presumes the other party lies nor helps anyone get around a court order.
@@ -68,6 +68,16 @@ class Gemma:
   in_scope: Callable[[str], bool] | None = None  # the area router: False only when rejected
   thinking: bool = False  # Gemma 4's thinking mode: a separate thought precedes the answer
   context: int = CONTEXT  # the server's window in tokens: prompt and reply together
+  excerpt: int = CONTEXT_CHARS  # characters each excerpt keeps (whole articles on the MacBook)
+
+
+@dataclass(frozen=True)
+class Limits:
+  """What one request may use: the server's window, the reply's share, each excerpt's length."""
+
+  window: int = CONTEXT
+  reply: int = MAX_TOKENS
+  excerpt: int = CONTEXT_CHARS
 
 
 def reply_tokens(gemma: Gemma) -> int:
@@ -106,22 +116,22 @@ def counter(url: str, model: str) -> Count:
 
 
 def request(
-  turns: Turns, hits: Hits, count: Count = tokens, reply: int = MAX_TOKENS, window: int = CONTEXT
+  turns: Turns, hits: Hits, count: Count = tokens, limits: Limits = Limits()
 ) -> tuple[Messages, list[Hit]]:
   """Chat-completion messages (system, recent history, excerpts + question) and the excerpts.
 
-  The prompt leaves `reply` tokens of the window for the answer: the oldest exchanges go first,
-  as the excerpts belong to the question asked now, then the lowest-ranked excerpts."""
+  The prompt leaves `limits.reply` tokens of the window for the answer: the oldest exchanges go
+  first, as the excerpts belong to the question asked now, then the lowest-ranked excerpts."""
   *earlier, (_, question) = turns
   recent = earlier[-HISTORY:]
   found = list(hits(question, recent))
   history = [{"role": role, "content": text} for role, text in recent]
 
   def messages() -> Messages:
-    last = {"role": "user", "content": with_context(question, found)}
+    last = {"role": "user", "content": with_context(question, found, limits.excerpt)}
     return [{"role": "system", "content": SYSTEM}, *history, last]
 
-  while count(messages()) > window - reply and (history or found):
+  while count(messages()) > limits.window - limits.reply and (history or found):
     if history:
       history = history[2:]  # one user + assistant exchange, so the roles still alternate
     else:
@@ -159,7 +169,8 @@ def answer(gemma: Gemma, turns: Sequence[tuple[str, str]]) -> Iterator[bytes]:
   began = perf_counter()
   model = chosen(gemma, turns)
   reply = reply_tokens(gemma)
-  messages, found = request(turns, gemma.hits, counter(gemma.url, model), reply, gemma.context)
+  limits = Limits(gemma.context, reply, gemma.excerpt)
+  messages, found = request(turns, gemma.hits, counter(gemma.url, model), limits)
   body = {
     "model": model,
     "messages": messages,

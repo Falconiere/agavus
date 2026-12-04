@@ -39,9 +39,9 @@ class Deferrals:
   unrelated: float = 0.0
 
 
-def _clipped(text: str) -> str:
-  """At most CONTEXT_CHARS characters, marked when cut."""
-  return text if len(text) <= CONTEXT_CHARS else text[:CONTEXT_CHARS].rstrip() + "…"
+def _clipped(text: str, limit: int = CONTEXT_CHARS) -> str:
+  """At most `limit` characters, marked when cut."""
+  return text if len(text) <= limit else text[:limit].rstrip() + "…"
 
 
 WHOLE = "*"  # a hit cited by its name alone, e.g. a precedent ('STJ, Súmula 536')
@@ -54,10 +54,11 @@ def cited(hit: Hit) -> str:
   return f"{hit.name}, ementa" if hit.number == EMENTA else f"{hit.name}, art. {hit.number}"
 
 
-def with_context(question: str, hits: Sequence[Hit]) -> str:
-  """The user turn: numbered articles, then the question. The chat sends the same text."""
+def with_context(question: str, hits: Sequence[Hit], limit: int = CONTEXT_CHARS) -> str:
+  """The user turn: numbered articles (each cut at `limit` characters), then the question. The
+  chat sends the same text; on the MacBook its excerpts may be longer."""
   shown = "".join(
-    f"[{index}] {cited(hit)}:\n{_clipped(hit.text)}\n\n" for index, hit in enumerate(hits, 1)
+    f"[{index}] {cited(hit)}:\n{_clipped(hit.text, limit)}\n\n" for index, hit in enumerate(hits, 1)
   )
   return f"{shown}{QUESTION}{question}"
 

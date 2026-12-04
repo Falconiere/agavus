@@ -180,13 +180,15 @@ def article_of(hit: Hit) -> tuple[str, str]:
   return law_key(hit.name), hit.number.removesuffix("º").replace("º-", "-").replace(".", "")
 
 
-def shown(hits: Iterable[Hit], turns: Turns = (), budget: int = CHARS) -> list[Hit]:
-  """Hits in order, each article once, FULL at up to CONTEXT_CHARS and then SHORT, while the
+def shown(
+  hits: Iterable[Hit], turns: Turns = (), budget: int = CHARS, full: int = CONTEXT_CHARS
+) -> list[Hit]:
+  """Hits in order, each article once, FULL at up to `full` characters and then SHORT, while the
   prompt `with_context` writes (with the conversation's `turns`) stays within `budget`."""
   kept: dict[tuple[str, str], Hit] = {}
   used = sum(len(text) for _, text in turns) + len(QUESTION)
   for hit in hits:
-    limit = CONTEXT_CHARS if len(kept) < FULL else SHORT
+    limit = full if len(kept) < FULL else SHORT
     text = hit.text if len(hit.text) <= limit else hit.text[:limit].rstrip() + "…"
     size = len(f"[{len(kept) + 1}] {cited(hit)}:\n{text}\n\n")
     if article_of(hit) in kept or used + size > budget:
@@ -243,6 +245,7 @@ class NamedSearch:
   """The chat's search plus the articles a panel of models names for the question."""
 
   budget = CHARS  # characters `shown` may fill; DPO prompts use a smaller one
+  full = CONTEXT_CHARS  # characters the first FULL excerpts keep; the MacBook chat keeps more
 
   def __init__(
     self,
@@ -320,7 +323,7 @@ class NamedSearch:
     cases = list(self._precedents(question))
     if not openrouter.has_key():
       found = [*self._hits(question), *cases, *meaning]
-      return shown(found, [*earlier, ("user", question)], self.budget)
+      return shown(found, [*earlier, ("user", question)], self.budget, self.full)
     text = asked(question, earlier)
     first = self._fetched(self.named(text))
     listed = "\n".join(f"- {hit.name}, art. {hit.number}" for hit, _ in first) or "- nenhum"
@@ -331,7 +334,7 @@ class NamedSearch:
       hit for hit, votes in more if votes == 1
     ]
     found = [*ordered, *self._hits(question), *meaning]
-    return shown(found, [*earlier, ("user", question)], self.budget)
+    return shown(found, [*earlier, ("user", question)], self.budget, self.full)
 
 
 def panel_search(data: Path, cache: Path | None = None) -> NamedSearch:
