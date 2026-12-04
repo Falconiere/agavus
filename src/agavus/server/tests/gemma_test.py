@@ -10,6 +10,7 @@ from agavus.server.gemma import (
   SYSTEM,
   Gemma,
   chosen,
+  counter,
   deltas,
   request,
   tokens,
@@ -20,7 +21,7 @@ PROMPT_TOKENS = 2609
 REVIEW = Hit("lmp, art. 19", LMP, "19", "Art. 19. As medidas protetivas de urgência poderão…")
 
 
-def _search(question: str) -> list[Hit]:
+def _search(question: str, _earlier: object) -> list[Hit]:
   assert question == "Como revogar a medida?"
   return [REVIEW]
 
@@ -47,9 +48,26 @@ def test_a_long_conversation_drops_its_oldest_exchanges_before_any_excerpt() -> 
 def test_excerpts_past_the_window_drop_from_the_lowest_ranked() -> None:
   article = "Art. 22. Constatada a prática de violência doméstica, o juiz poderá aplicar medidas. "
   many = [Hit(f"lmp, art. {n}", LMP, str(n), article * 20) for n in range(40)]
-  messages, shown = request([("user", "Como revogar a medida?")], lambda _: many)
+  messages, shown = request([("user", "Como revogar a medida?")], lambda *_: many)
   assert tokens(messages) <= CONTEXT - MAX_TOKENS
   assert 0 < len(shown) < len(many) and shown == many[: len(shown)]
+
+
+def test_the_estimate_counts_when_the_server_cannot() -> None:
+  messages = [{"role": "user", "content": "Como revogar a medida?"}]
+  assert counter("http://127.0.0.1:9", "agathe")(messages) == tokens(messages)
+
+
+def test_the_search_reads_the_recent_turns_for_a_follow_up() -> None:
+  seen: list[object] = []
+
+  def search(question: str, earlier: object) -> list[Hit]:
+    seen.append((question, earlier))
+    return []
+
+  turns = [("user", "Meu ex descumpriu a medida."), ("assistant", "…"), ("user", "E agora?")]
+  request(turns, search)
+  assert seen == [("E agora?", turns[:2])]
 
 
 def test_stream_events_become_text_pieces_and_usage() -> None:

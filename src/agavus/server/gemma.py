@@ -36,13 +36,16 @@ TEMPERATURE = 0.7  # the owner asked for creative answers; citations stay bound 
 MAX_TOKENS = 900
 HISTORY = 6  # earlier turns kept at most; `request` drops more when the window is full
 CONTEXT = 7168  # the server's --max-model-len (data/lab/gpu-session/teacher.py), as the scorer's
-# shortcut: a character estimate, not Gemma's tokenizer. Long pt-BR prompts and answers run
-# 2.74-4 characters a token (median 3.5, 2026-12-04), so this overestimates by up to ~25%;
-# ask vLLM's /tokenize instead if trimming starts too early.
+# The prompt is counted by the server's /tokenize; when that fails, estimated from characters:
+# long pt-BR prompts and answers run 2.74-4 characters a token (median 3.5, 2026-12-04), so the
+# estimate overcounts by up to ~25% and trims more than needed, never too little.
 CHARS_PER_TOKEN = 2.7
 MESSAGE_TOKENS = 8  # chat-template tokens around each message
 UNAVAILABLE = "O modelo da Agathe não respondeu agora. Tente de novo em instantes."
-type Hits = Callable[[str], Sequence[Hit]]
+type Messages = list[dict[str, str]]
+type Turns = Sequence[tuple[str, str]]
+type Hits = Callable[[str, Turns], Sequence[Hit]]  # (question, earlier turns) -> excerpts
+type Count = Callable[[Messages], int]
 
 
 @dataclass(frozen=True)
@@ -68,25 +71,43 @@ def chosen(gemma: Gemma, turns: Sequence[tuple[str, str]]) -> str:
   return gemma.model if gemma.in_scope(asked) else gemma.base
 
 
-def tokens(messages: Sequence[dict[str, str]]) -> int:
+def tokens(messages: Messages) -> int:
   """At least the prompt tokens of these messages (see CHARS_PER_TOKEN)."""
   return sum(MESSAGE_TOKENS + ceil(len(m["content"]) / CHARS_PER_TOKEN) for m in messages)
 
 
-def request(turns: Sequence[tuple[str, str]], hits: Hits) -> tuple[list[dict[str, str]], list[Hit]]:
+def counter(url: str, model: str) -> Count:
+  """The served model's exact prompt tokens (vLLM /tokenize), else the estimate (`tokens`)."""
+
+  def count(messages: Messages) -> int:
+    body = {"model": model, "messages": messages, "add_generation_prompt": True}
+    call = urllib.request.Request(
+      f"{url}/tokenize", json.dumps(body).encode(), {"Content-Type": "application/json"}
+    )
+    try:
+      with urllib.request.urlopen(call, timeout=10) as reply:
+        return int(json.load(reply)["count"])
+    except (OSError, ValueError, KeyError, TypeError):
+      return tokens(messages)
+
+  return count
+
+
+def request(turns: Turns, hits: Hits, count: Count = tokens) -> tuple[Messages, list[Hit]]:
   """Chat-completion messages (system, recent history, excerpts + question) and the excerpts.
 
   The prompt leaves MAX_TOKENS of the window for the answer: the oldest exchanges go first, as
   the excerpts belong to the question asked now, then the lowest-ranked excerpts."""
   *earlier, (_, question) = turns
-  found = list(hits(question))
-  history = [{"role": role, "content": text} for role, text in earlier[-HISTORY:]]
+  recent = earlier[-HISTORY:]
+  found = list(hits(question, recent))
+  history = [{"role": role, "content": text} for role, text in recent]
 
-  def messages() -> list[dict[str, str]]:
+  def messages() -> Messages:
     last = {"role": "user", "content": with_context(question, found)}
     return [{"role": "system", "content": SYSTEM}, *history, last]
 
-  while tokens(messages()) > CONTEXT - MAX_TOKENS and (history or found):
+  while count(messages()) > CONTEXT - MAX_TOKENS and (history or found):
     if history:
       history = history[2:]  # one user + assistant exchange, so the roles still alternate
     else:
@@ -117,8 +138,8 @@ def line(value: dict[str, object]) -> bytes:
 def answer(gemma: Gemma, turns: Sequence[tuple[str, str]]) -> Iterator[bytes]:
   """Stream Agathe's reply to the last user turn, then metrics and the excerpts shown."""
   began = perf_counter()
-  messages, found = request(turns, gemma.hits)
   model = chosen(gemma, turns)
+  messages, found = request(turns, gemma.hits, counter(gemma.url, model))
   body = {
     "model": model,
     "messages": messages,

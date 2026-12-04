@@ -42,7 +42,8 @@ from agavus.retrieve import research
 
 PANEL = tuple(openrouter.MODELS.values())
 # The whole prompt is budgeted by characters: the longest baseline prompt with 15 excerpts was
-# 17,493 characters (about 5,100 tokens), so a 700-token answer still fits the 6,144-token window.
+# 17,493 characters (about 5,100 tokens), so a 900-token answer fits the chat's 7,168-token
+# window; the chat trims by exact tokens when it does not (`server.gemma.request`).
 # The first FULL excerpts keep up to 1,200 characters and later ones SHORT, so more articles fit
 # (baseline-v1 case 88% -> 92%, OAB 86% -> 89%, 2026-12-03).
 CHARS = 17_500
