@@ -64,6 +64,7 @@ class Plan:
   disk_timeout_minutes: float = 45.0
   continue_from: str = ""  # a finished run whose adapter this run starts from
   learning_rate: float = 1e-4
+  seq: int = 0  # training row length in tokens; 0 keeps sft.py's 4,096 (v2.6 thinking rows: 8,192)
   method: str = "sft"  # or "dpo": preference pairs on top of `continue_from` (dpo.py)
   samples: int = 0  # scoring: >0 samples the adapter that many times per prompt instead
   answer_tokens: int = 0  # scoring: answer length limit; 0 keeps answer.py's (the chat's)
@@ -83,7 +84,7 @@ class Plan:
     start = f" --init-adapter {remote.run_dir(self.continue_from)}/adapter" * bool(
       self.continue_from
     )
-    return f"{length} --lr {self.learning_rate:g}{start}"
+    return f"{length} --lr {self.learning_rate:g}{start}" + f" --seq {self.seq}" * bool(self.seq)
 
 
 @dataclass

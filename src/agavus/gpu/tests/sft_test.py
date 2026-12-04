@@ -6,7 +6,7 @@ from typing import cast
 
 from transformers import TrainerState
 
-from agavus.gpu.sft import VALID_ROWS, Progress, readable, split, starting_loss
+from agavus.gpu.sft import SFT_KEYS, VALID_ROWS, Progress, readable, split, starting_loss
 
 ROWS = 250
 STEP, TOTAL, LOSS, VALIDATION = 10, 100, 1.5, 1.4
@@ -34,6 +34,16 @@ def test_split_is_seeded_and_disjoint() -> None:
   assert len(valid) == VALID_ROWS and len(train) == ROWS - VALID_ROWS
   assert all(set(row) == {"messages"} for row in train + valid)
   assert not {json.dumps(row) for row in train} & {json.dumps(row) for row in valid}
+
+
+def test_thinking_rows_keep_their_switch_and_others_get_it_off() -> None:
+  thinking = json.loads(_lines(1)[0]) | {"chat_template_kwargs": {"enable_thinking": True}}
+  lines = [json.dumps(thinking), *_lines(VALID_ROWS + 1)[1:]]
+  rows = [row for half in split(lines, SFT_KEYS) for row in half]
+  switches = [row["chat_template_kwargs"] for row in rows]
+  assert switches.count({"enable_thinking": True}) == 1
+  assert switches.count({"enable_thinking": False}) == VALID_ROWS
+  assert all(set(row) == set(SFT_KEYS) for row in rows)
 
 
 def test_progress_records_losses_and_eta(tmp_path: Path) -> None:

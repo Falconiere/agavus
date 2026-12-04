@@ -29,6 +29,7 @@ def _parser() -> argparse.ArgumentParser:
     "--method", choices=("sft", "dpo"), default="sft", help="dpo: pairs on top of --continue-from"
   )
   train.add_argument("--steps", type=int, default=0, help=">0 trains this many steps (smoke)")
+  train.add_argument("--seq", type=int, default=0, help="row length in tokens (0: 4,096)")
   train.add_argument("--max-price", type=float, default=12.0, help="R$ per hour ceiling")
   train.add_argument("--vip-only", action="store_true", help="rent only vip machines")
   train.add_argument(
@@ -115,6 +116,7 @@ def main(argv: list[str] | None = None) -> int:
     steps=args.steps,
     continue_from=args.continue_from,
     learning_rate=args.lr,
+    seq=args.seq,
     method=args.method,
     **_renting(args),
   )

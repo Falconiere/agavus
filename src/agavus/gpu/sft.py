@@ -36,6 +36,10 @@ from trl.trainer.dpo_trainer import DPOTrainer
 from trl.trainer.sft_config import SFTConfig
 from trl.trainer.sft_trainer import SFTTrainer
 
+# A row may carry `chat_template_kwargs` (v2.6 thinking rows: {"enable_thinking": true}); every
+# row then needs the column, or TRL unpacks None for the rows without it.
+OPTIONAL: dict[str, object] = {"chat_template_kwargs": {"enable_thinking": False}}
+SFT_KEYS = ("messages", "chat_template_kwargs")
 VALID_ROWS = 200  # seeded split shared with the MacBook trial: the first 200 rows validate
 HISTORY = 400  # loss points kept for the dashboard chart
 type Row = dict[str, object]
@@ -57,7 +61,9 @@ def split(
   for line in lines:
     if line.strip():
       row = json.loads(line)
-      rows.append({key: row[key] for key in keys})
+      rows.append(
+        {key: row[key] if key not in OPTIONAL else row.get(key, OPTIONAL[key]) for key in keys}
+      )
   random.Random(0).shuffle(rows)
   return rows[valid:], rows[:valid]
 
@@ -324,7 +330,7 @@ def main() -> None:
   args = options()
   if finished(args.out):
     return
-  train, valid = split(args.data.read_text(encoding="utf-8").splitlines())
+  train, valid = split(args.data.read_text(encoding="utf-8").splitlines(), SFT_KEYS)
   progress = Progress(args.out / "progress.json", args.out.name)
   tokenizer = AutoTokenizer.from_pretrained(args.model)
   trainer = SFTTrainer(

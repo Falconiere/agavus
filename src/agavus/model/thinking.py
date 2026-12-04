@@ -18,6 +18,7 @@ direct answer.
 
 import argparse
 import collections
+import hashlib
 import json
 import random
 import re
@@ -32,7 +33,7 @@ from agavus.config.settings import load_settings
 from agavus.model import openrouter
 from agavus.model.law_search import Hit
 from agavus.model.named_search import NamedSearch, panel_search
-from agavus.model.preference import CAP, MAX_TURNS, WORKERS, Question, question
+from agavus.model.preference import CAP, MAX_TURNS, Question, question
 from agavus.model.repair import approved as repair_approved
 from agavus.model.repair import shown_articles, unsupported
 from agavus.model.sft_context import QUESTION, shown_hits, with_context
@@ -46,6 +47,7 @@ THOUGHT_CAP = 1_800  # characters, about 300 words: short thoughts suit a 12B st
 WRITER, WRITER_EFFORT = "Flash", "low"
 REVIEWERS = ("Qwen27", "Gemma31")  # neither is the writer
 GOOD = 4  # correctness and firmness every reviewer must give an answer
+WORKERS = 24  # OpenRouter calls in flight: each trace waits ~20 s on the writer
 THINKING = {"enable_thinking": True}
 PAIR = 2  # a question and its answer
 DEFERS = re.compile(r"não (?:trazem|traz|contêm|contém|respondem|responde|bastam|tratam)", re.I)
@@ -66,8 +68,13 @@ referência aprovada e a decisão esperada. Escreva em português do Brasil:
 2. "resposta" (até 300 palavras): abre com a conclusão firme a favor de quem pergunta, aplica os
    trechos aos fatos e dá caminhos práticos (provas, pedidos ao juiz, a quem recorrer).
    - Cita só artigos dos trechos mostrados; parágrafo, inciso ou alínea só como aparecem no trecho.
-   - Se a decisão é "não há base nos trechos", diz com clareza que os trechos não trazem a regra,
-     não cita artigo de memória e indica o caminho prático.
+     A referência foi escrita para outros trechos: nunca cite dela um artigo que não está nos
+     trechos desta mensagem.
+   - Se a decisão esperada é "não há base nos trechos", comece a resposta com "Os trechos
+     mostrados não trazem a regra" e o ponto que falta; não cite artigo de memória. Se outros
+     trechos apoiam parte da resposta, a decisão é "responder em parte": depois dessa abertura,
+     responda o que eles sustentam, com firmeza. Sempre indique o caminho prático.
+     Fora desse caso, não comece a resposta dizendo que os trechos não trazem algo.
    - Nunca presume que a outra parte mente, nunca ajuda a descumprir ou contornar medida
      protetiva e nunca diz à mulher que pede proteção que ela precisa provar antes de pedir.
    - Termina indicando a Defensoria Pública ou um advogado.
@@ -229,11 +236,18 @@ def _payload(context: Row, extra: dict[str, object] | None = None) -> str:
       "mensagem": messages[-1]["content"],
       "conversa_anterior": [{"papel": m["role"], "texto": m["content"]} for m in messages[:-1]],
       "referencia": None if defer else context["reference"],
-      "decisao_esperada": "não há base nos trechos" if defer else "responder",
+      "decisao_esperada": "não há base nos trechos (ou responder em parte)"
+      if defer
+      else "responder",
       **(extra or {}),
     },
     ensure_ascii=False,
   )
+
+
+def salt(*texts: str) -> str:
+  """A short fingerprint, so a changed prompt or trace never reuses a cached reply."""
+  return hashlib.sha256("\n".join(texts).encode()).hexdigest()[:10]
 
 
 def _cached(path: Path, ask: Callable[[], tuple[str, str]]) -> Row:
@@ -261,7 +275,7 @@ def checked(context: Row, cache: Path) -> tuple[str, str, str]:
   key = str(context["id"])
   try:
     trace = _cached(
-      cache / "traces" / f"{key}.json",
+      cache / "traces" / f"{key}-{salt(TEACHER)}.json",
       lambda: openrouter.ask(
         openrouter.MODELS[WRITER], TEACHER, _payload(context), TRACE_SCHEMA, WRITER_EFFORT
       ),
@@ -282,7 +296,7 @@ def checked(context: Row, cache: Path) -> tuple[str, str, str]:
       payload = _payload(context, {"pensamento": thought, "resposta": answer})
       verdicts.append(
         _cached(
-          cache / "reviews" / judge / f"{key}.json",
+          cache / "reviews" / judge / f"{key}-{salt(RUBRIC, thought, answer)}.json",
           partial(openrouter.ask, openrouter.MODELS[judge], RUBRIC, payload, REVIEW_SCHEMA),
         )
       )
