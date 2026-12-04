@@ -40,7 +40,7 @@ from agavus.model.train_set import TARGET as BEFORE
 from agavus.model.train_set import save
 
 TARGET = Path("lab/sft/v2.6")
-NEAR_MISS = 0.15  # share of answerable questions turned into deferrals (15-22% knee, research)
+NEAR_MISS = 0.22  # of the questions; only those citing an article can defer: ~15% of the set
 SEED = 6
 THOUGHT_CAP = 1_800  # characters, about 300 words: short thoughts suit a 12B student
 WRITER, WRITER_EFFORT = "Flash", "low"
@@ -147,19 +147,31 @@ def near_misses(items: Sequence[Question], share: float = NEAR_MISS) -> set[str]
   return {item.id for item in items if chooser.random() < share}
 
 
+def number(hit: Hit) -> str:
+  """An excerpt's article number as `cited` writes it: 'art. 2º' and 'art. 2' are both '2'."""
+  return hit.number.replace("º", "").replace("°", "").lower()
+
+
 def merged(found: Sequence[Hit], oracle: Sequence[Hit], wanted: set[str], miss: bool) -> list[Hit]:
   """The search's hits with the cited articles: put back at seeded places among the first
   eight when missing, or all taken out for a near miss."""
-  keep = [hit for hit in found if hit.number.lower() not in wanted] if miss else list(found)
+  keep = [hit for hit in found if number(hit) not in wanted] if miss else list(found)
   if miss:
     return keep
-  have = {hit.number.lower() for hit in keep}
+  have = {number(hit) for hit in keep}
   chooser = random.Random(SEED + len(keep))
   for hit in oracle:
-    if hit.number.lower() in wanted and hit.number.lower() not in have:
+    if number(hit) in wanted and number(hit) not in have:
       keep.insert(chooser.randrange(min(8, len(keep)) + 1), hit)
-      have.add(hit.number.lower())
+      have.add(number(hit))
   return keep
+
+
+def consistent(context: Row) -> bool:
+  """Whether the excerpts fit the label: an answer shows every cited article, a deferral none."""
+  shown = set(shown_articles(cast(Messages, context["messages"])[-1]["content"]))
+  wanted = set(cast(list[str], context["cited"]))
+  return not wanted & shown if context["label"] == "defer" else wanted <= shown
 
 
 _FINDER: list[NamedSearch] = []  # one per worker process, built by `_start`
@@ -282,7 +294,9 @@ def checked(context: Row, cache: Path) -> tuple[str, str, str]:
 def write_traces(data: Path) -> int:
   """Write, check and review a trace for every context; `<data_dir>/lab/sft/v2.6/traces.jsonl`."""
   cache = data / TARGET
-  contexts = [cast(Row, json.loads(line)) for line in _lines(cache / "contexts.jsonl")]
+  every = [cast(Row, json.loads(line)) for line in _lines(cache / "contexts.jsonl")]
+  contexts = [context for context in every if consistent(context)]
+  print(f"{len(every) - len(contexts)} contexts dropped: excerpts contradict the label")
   with futures.ThreadPoolExecutor(WORKERS) as pool:
     results = list(pool.map(lambda context: checked(context, cache), contexts))
   kept = []

@@ -13,6 +13,7 @@ from agavus.model.thinking import (
   approved,
   candidates,
   cited,
+  consistent,
   defers,
   merged,
   near_misses,
@@ -76,6 +77,15 @@ def test_cited_articles_come_back_or_leave_for_a_near_miss() -> None:
   assert [hit.number for hit in answered].count("22") == 1 and len(answered) == len(searched) + 1
   assert merged([ORDER, *searched], [ORDER], {"22"}, miss=False).count(ORDER) == 1
   assert merged([ORDER, *searched], [ORDER], {"22"}, miss=True) == searched
+
+
+def test_ordinal_article_numbers_match_and_contradicting_rows_are_found() -> None:
+  first = Hit("4", PENHA, "2º", "Art. 2º Toda mulher goza dos direitos fundamentais.")
+  assert merged([first, REVIEW], [], {"2"}, miss=True) == [REVIEW]
+  shows = {"messages": [{"role": "user", "content": TURN}], "cited": ["22"]}
+  assert consistent({**shows, "label": "answer"})
+  assert not consistent({**shows, "label": "defer"})
+  assert not consistent({**shows, "label": "answer", "cited": ["22", "24-a"]})
 
 
 def test_a_trace_needs_every_reviewer_to_find_it_correct_firm_and_fair() -> None:
