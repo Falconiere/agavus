@@ -395,12 +395,41 @@ def _blend(ctx: Context) -> None:
   box.run(remote.blend_adapters(plan.continue_from, plan.blend), timeout=900)
 
 
+def known_base(answers: Path, prompts: Path, tokens: int, run: str) -> str:
+  """Gemma 4's own answers to `prompts` from an earlier scoring run at the same answer limit, as
+  JSONL lines, or '' when no earlier run covers every prompt. Greedy decoding on the same
+  weights repeats them, so a new run need not spend GPU time on them again."""
+  stem = prompts.stem.removesuffix("-prompts")
+  ids = {json.loads(line)["id"] for line in prompts.read_text().splitlines() if line.strip()}
+  limit = f"-t{tokens}" if tokens else ""
+  for path in sorted(answers.glob(f"{stem}-*.jsonl")):
+    found = re.search(r"-t\d+$", path.stem)
+    if path.stem == run or (found.group() if found else "") != limit:
+      continue
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+    base = {str(row["id"]): row for row in rows if row.get("variant") == "base"}
+    if ids <= base.keys():
+      return "".join(json.dumps(base[i], ensure_ascii=False) + "\n" for i in sorted(ids))
+  return ""
+
+
 def _answer(ctx: Context) -> Outcome:
   if ctx.plan.blend:
     _blend(ctx)
 
   def start() -> None:
     plan = ctx.plan
+    out = f"{remote.run_dir(ctx.tracker.run)}/answers.jsonl"
+    known = (
+      ""
+      if plan.samples
+      else known_base(
+        ctx.tracker.data_dir / ANSWERS, plan.data, plan.answer_tokens, ctx.tracker.run
+      )
+    )
+    if known and not ctx.remote().run(f"test -e {out} && echo yes || true").strip():
+      ctx.tracker.note("Reusing Gemma 4's answers from an earlier run; only the adapter answers")
+      ctx.remote().run(f"mkdir -p $(dirname {out}) && cat > {out}", stdin=known.encode())
     ctx.remote().run(
       remote.start_answers(ctx.tracker.run, plan.continue_from, plan.samples, plan.answer_tokens)
     )

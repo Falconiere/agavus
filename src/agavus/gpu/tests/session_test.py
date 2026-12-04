@@ -1,5 +1,6 @@
 """Re-running a session resumes the same run, and stage helpers explain themselves plainly."""
 
+import json
 import subprocess
 from pathlib import Path
 
@@ -22,6 +23,7 @@ from agavus.gpu.session import (
   _wait,
   blend_name,
   gpu_lines,
+  known_base,
   location,
 )
 from agavus.gpu.state import Tracker
@@ -73,6 +75,29 @@ def test_a_blend_is_named_by_its_runs_and_merged_on_the_machine() -> None:
   assert f"--adapter {remote.run_dir('agathe-sft-348527f7-e2')}/adapter=0.5 " in merged
   assert merged.endswith(f"--out {remote.run_dir(blend_name(blend))}/adapter")
   assert all((Path(remote.__file__).parent / name).is_file() for name in remote.SCORING)
+
+
+def test_gemma_answers_are_reused_only_from_a_run_at_the_same_limit(tmp_path: Path) -> None:
+  prompts = tmp_path / "baseline-v1-named2-prompts.jsonl"
+  prompts.write_text('{"id": "a", "messages": []}\n{"id": "b", "messages": []}\n')
+
+  def run(name: str, ids: str) -> None:
+    rows = [{"id": i, "variant": v, "answer": f"{v} {i}"} for i in ids for v in ("base", "agathe")]
+    (tmp_path / f"{name}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+
+  run("baseline-v1-named2-x-t1000", "ab")  # another answer limit
+  run("baseline-v1-named2-y", "a")  # misses a question
+  assert known_base(tmp_path, prompts, 0, "baseline-v1-named2-new") == ""
+  run("baseline-v1-named2-z", "ab")
+  rows = [json.loads(line) for line in known_base(tmp_path, prompts, 0, "new").splitlines()]
+  assert [(r["id"], r["variant"], r["answer"]) for r in rows] == [
+    ("a", "base", "base a"),
+    ("b", "base", "base b"),
+  ]
+  assert known_base(tmp_path, prompts, 1000, "new").splitlines() == [
+    json.dumps({"id": i, "variant": "base", "answer": f"base {i}"}) for i in "ab"
+  ]
+  assert known_base(tmp_path, prompts, 0, "baseline-v1-named2-z") == ""  # never its own run
 
 
 def test_training_message_reads_like_a_sentence() -> None:
