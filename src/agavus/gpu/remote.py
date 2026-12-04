@@ -56,9 +56,11 @@ WEIGHTS = (
   + f"uvx --from huggingface_hub hf download {MODEL_REPO} --include '*.json' --include '*.model' "
   + f"--include '*.jinja' --include 'tokenizer*' --local-dir {MODEL_DIR} > /dev/null; "
   # The 24 GB file over one stream stalled at 11 GB from Slovakia, and hf_xet reached 5.6 MB/s;
-  # 16 ranged connections took 6 minutes (2026-12-04).
+  # 16 ranged connections took 6 minutes (2026-12-04). In Oslo the last GB crawled at 0.3 MB/s on
+  # a few connections until restarted, so a connection under 512 KB/s is closed and retried.
   + "command -v aria2c >/dev/null || (apt-get update -qq && apt-get install -y -qq aria2); "
   + "aria2c -q -x 16 -s 16 -k 32M -c --file-allocation=none "
+  + "--lowest-speed-limit=512K --max-tries=50 --retry-wait=2 "
   + f"-d {MODEL_DIR} -o model.safetensors {MODEL_URL}; "
   + f"sum=$(sha256sum {MODEL_DIR}/model.safetensors | cut -d' ' -f1); "
   + f'test "$sum" = {MODEL_SHA256} || {{ echo "checksum mismatch: $sum"; exit 1; }}; '
