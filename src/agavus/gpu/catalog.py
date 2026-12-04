@@ -72,11 +72,16 @@ def offer(row: dict[str, object]) -> Offer | None:
   )
 
 
-def choose(offers: list[Offer], max_price_brl: float) -> Offer | None:
-  """The first candidate, in list order, that is available, takes the disk and fits the cap."""
+def choose(offers: list[Offer], max_price_brl: float, vip_only: bool = False) -> Offer | None:
+  """The first candidate, in list order, that is available, takes the disk and fits the cap.
+  `vip_only`: economic machines failed to start, sat in China or dropped SSH five times in a row
+  (2026-12-03 and 2026-12-04) while every vip machine started."""
   usable = {
     item.gpu_key: item
     for item in offers
-    if item.available > 0 and item.supports_disk and item.price_per_hour_brl <= max_price_brl
+    if item.available > 0
+    and item.supports_disk
+    and item.price_per_hour_brl <= max_price_brl
+    and (not vip_only or item.gpu_key.startswith("vip_"))
   }
   return next((usable[key] for key in CANDIDATES if key in usable), None)

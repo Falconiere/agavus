@@ -75,10 +75,12 @@ Use the **id** for anything destructive (names can repeat: `409 AMBIGUOUS_NAME`)
 `gpuModel` is the catalog's `gpu_key`. The first hour is charged immediately
 (refunded if provisioning fails).
 
-A **vip** machine bills differently (observed 2026-12-03, RTX 5090 at R$ 12.16/h): R$ 131.51 was
-taken at creation, R$ 12.16 hourly usage charges still followed, and deleting the machine
-returned nothing. That round cost R$ 167.99 in total. Count the upfront block as spent when
-choosing vip.
+A **vip** machine bills like any other in the statement (`/api/transactions`, checked
+2026-12-04): one hour's reservation at creation, then hourly usage. An earlier note here said vip
+took R$ 131.51 upfront; the statement since 2026-12-02 has no such charge. That figure came from
+the instance's `total_charged_brl` (`/usage`), which read R$ 155.83 for a vip round the statement
+bills at R$ 24.32. Trust the statement for cost. Economic machines failed to start four times
+(2026-12-03 and 2026-12-04, each refunded), so the catalog tries vip first.
 
 ```json
 {

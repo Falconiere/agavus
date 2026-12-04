@@ -58,6 +58,7 @@ class Plan:
   epochs: float = 1.0
   steps: int = 0
   max_price_brl: float = 12.0
+  vip_only: bool = False  # rent only vip machines (catalog.choose)
   approve_create: bool = False
   delete_when_done: bool = False
   disk_timeout_minutes: float = 45.0
@@ -115,7 +116,7 @@ def _gpu(ctx: Context) -> Outcome:
   live = [item for item in provider.machines() if item.name == NAME and item.status not in _GONE]
   reused = bool(live)
   if not reused:
-    choice = choose(provider.catalog(), ctx.plan.max_price_brl)
+    choice = choose(provider.catalog(), ctx.plan.max_price_brl, ctx.plan.vip_only)
     if choice is None:
       raise StageError(f"no GPU from the list is available under R$ {ctx.plan.max_price_brl}/h")
     rent = f"{choice.label} ({choice.region}) at R$ {choice.price_per_hour_brl:.2f}/h"

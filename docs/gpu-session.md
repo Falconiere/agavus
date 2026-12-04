@@ -118,6 +118,9 @@ stops. The location is also written to the session log.
 
 Prices change within minutes, so the ceiling matters more than the order.
 
+`--vip-only` (train and score) rents only vip machines. Economic ones failed to start, sat in
+China or dropped SSH five times in a row on 2026-12-03 and 2026-12-04; every vip machine started.
+
 ## Measured on 2026-12-01 (RTX 5090, North America, R$ 9.75/h)
 
 | What | Result |

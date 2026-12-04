@@ -391,7 +391,7 @@ own answers: 600 training questions, three samples each at temperature 0.7, judg
 Flash and Qwen3.8 27B on OpenRouter (US$ 1.46). Chosen is the best clean sample, or the approved
 reference in 66 pairs; rejected is the worst. Settings: lr 5e-6, beta 0.1, 37 steps, with a frozen
 copy of v2.3 as the reference (the starting validation loss was ln 2, so both adapters loaded
-the same weights). GPU: R$ 155.83 for 1.78 h on a vip RTX 5090, including the upfront block.
+the same weights). GPU: R$ 24.32 in the provider's statement (1.78 h on a vip RTX 5090).
 
 | Part | n | Gemma 4 | Agathe v2.3 | Agathe v2.4 |
 |---|---|---|---|---|

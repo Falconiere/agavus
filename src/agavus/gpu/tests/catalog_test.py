@@ -50,3 +50,12 @@ def test_rows_without_a_numeric_price_are_ignored() -> None:
 def test_every_candidate_is_a_disk_capable_tier() -> None:
   assert all(key.startswith(("economic_", "vip_")) for key in CANDIDATES)
   assert len(set(CANDIDATES)) == len(CANDIDATES)
+
+
+def test_vip_only_skips_economic_offers() -> None:
+  economic = next(key for key in CANDIDATES if key.startswith("economic_"))
+  vip = next(key for key in CANDIDATES if key.startswith("vip_L40S") or key == "vip_NVIDIA-L40S")
+  rows = _offers(_row(economic, 1.0), _row(vip, 6.9))
+  chosen = choose(rows, max_price_brl=7, vip_only=True)
+  assert chosen is not None and chosen.gpu_key == vip
+  assert choose(_offers(_row(economic, 1.0)), max_price_brl=7, vip_only=True) is None

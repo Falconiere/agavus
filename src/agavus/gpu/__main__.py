@@ -6,6 +6,7 @@
 import argparse
 import sys
 from pathlib import Path
+from typing import TypedDict
 
 from agavus.config.settings import load_settings
 from agavus.gpu import tmux
@@ -29,6 +30,7 @@ def _parser() -> argparse.ArgumentParser:
   )
   train.add_argument("--steps", type=int, default=0, help=">0 trains this many steps (smoke)")
   train.add_argument("--max-price", type=float, default=12.0, help="R$ per hour ceiling")
+  train.add_argument("--vip-only", action="store_true", help="rent only vip machines")
   train.add_argument(
     "--approve-create", action="store_true", help="allow renting a machine (billed hourly)"
   )
@@ -47,9 +49,29 @@ def _parser() -> argparse.ArgumentParser:
   for option in ("--max-price", "--disk-timeout"):
     scoring.add_argument(option, type=float, default=12.0 if option == "--max-price" else 45.0)
   scoring.add_argument("--approve-create", action="store_true")
+  scoring.add_argument("--vip-only", action="store_true")
   scoring.add_argument("--delete-when-done", action="store_true")
   scoring.add_argument(tmux.HERE, action="store_true")
   return parser
+
+
+class _Renting(TypedDict):
+  max_price_brl: float
+  vip_only: bool
+  approve_create: bool
+  delete_when_done: bool
+  disk_timeout_minutes: float
+
+
+def _renting(args: argparse.Namespace) -> _Renting:
+  """The rent and delete choices both commands share."""
+  return _Renting(
+    max_price_brl=args.max_price,
+    vip_only=args.vip_only,
+    approve_create=args.approve_create,
+    delete_when_done=args.delete_when_done,
+    disk_timeout_minutes=args.disk_timeout,
+  )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -63,13 +85,10 @@ def main(argv: list[str] | None = None) -> int:
   if args.command == "score":
     plan = Plan(
       data=args.prompts or settings.data_dir / PROMPTS,
-      max_price_brl=args.max_price,
-      approve_create=args.approve_create,
-      delete_when_done=args.delete_when_done,
-      disk_timeout_minutes=args.disk_timeout,
       continue_from=args.run,
       samples=args.samples,
       answer_tokens=args.max_new_tokens,
+      **_renting(args),
     )
     return score(plan, settings.data_dir)
   data: Path | None = args.data
@@ -82,13 +101,10 @@ def main(argv: list[str] | None = None) -> int:
     data=data,
     epochs=args.epochs,
     steps=args.steps,
-    max_price_brl=args.max_price,
-    approve_create=args.approve_create,
-    delete_when_done=args.delete_when_done,
-    disk_timeout_minutes=args.disk_timeout,
     continue_from=args.continue_from,
     learning_rate=args.lr,
     method=args.method,
+    **_renting(args),
   )
   if plan.method == "dpo" and not plan.continue_from:
     print("--method dpo needs --continue-from <finished run>", file=sys.stderr)
