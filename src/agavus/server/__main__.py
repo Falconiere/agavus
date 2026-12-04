@@ -105,8 +105,8 @@ def serve(arguments: Sequence[str]) -> int:
   parser.add_argument("--gemma-model", default="agathe", help="modelo servido (padrão: agathe)")
   parser.add_argument(
     "--gemma-base",
-    default="gemma-4-12b-it",
-    help="modelo base para perguntas fora de família e Maria da Penha ('' desliga a rota)",
+    default="",
+    help="modelo base para perguntas fora de família e Maria da Penha (ex.: gemma-4-12b-it)",
   )
   options = parser.parse_args(arguments)
   run: Path = options.pilot or options.run

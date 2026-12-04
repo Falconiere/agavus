@@ -44,8 +44,8 @@ class Gemma:
   """Where Agathe is served and how the chat finds excerpts for a question.
 
   With `base` and `in_scope`, a question the area router confidently rejects as outside family
-  law and domestic violence goes to Gemma 4 alone: on baseline-v1 Agathe's adapter answered
-  general civil law (OAB) worse than the base model (2026-12-03, docs/evals.md)."""
+  law and domestic violence goes to Gemma 4 alone. Off by default since v2.3, which answers
+  general civil law (OAB) better than the base model (2026-12-03, docs/evals.md)."""
 
   url: str  # e.g. http://127.0.0.1:18864, tunneled to the GPU
   model: str  # served model name: 'agathe' is the adapter, the base names serve Gemma alone
