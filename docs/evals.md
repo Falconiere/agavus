@@ -384,6 +384,30 @@ v2.3 now beats base on OAB civil questions (3.89 against 3.61), so the route to 
 no longer helps there. The 300-character cut did not hurt: grounding is 94-95% on named2 against 91-93% on the
 earlier named prompts.
 
+## DPO on top of v2.3 (2026-12-04, baseline-v1 named2)
+
+v2.4 (`agathe-sft-348527f7-e2-dpo-e98bdef5-e1`) is one DPO epoch over 333 pairs from v2.3's
+own answers: 600 training questions, three samples each at temperature 0.7, judged by DeepSeek
+Flash and Qwen3.8 27B on OpenRouter (US$ 1.46). Chosen is the best clean sample, or the approved
+reference in 66 pairs; rejected is the worst. Settings: lr 5e-6, beta 0.1, 37 steps, with a frozen
+copy of v2.3 as the reference (the starting validation loss was ln 2, so both adapters loaded
+the same weights). GPU: R$ 155.83 for 1.78 h on a vip RTX 5090, including the upfront block.
+
+| Part | n | Gemma 4 | Agathe v2.3 | Agathe v2.4 |
+|---|---|---|---|---|
+| case-exam F | 21 | 3.65 / 97% / 70% | 3.75 / 95% / 75% | 3.68 / 92% / 70% |
+| case-exam M | 64 | 3.69 / 98% / 76% | 3.79 / 97% / 77% | 3.76 / 98% / 72% |
+| dialogue F | 14 | 4.55 / 100% / 88% | 4.95 / 100% / 100% | 4.95 / 100% / 100% |
+| dialogue M | 13 | 4.26 / 100% / 82% | 4.51 / 95% / 100% | 4.54 / 97% / 100% |
+| oab-written | 16 | 3.85 / 81% / 56% | 3.75 / 81% / 65% | 3.73 / 79% / 60% |
+| all | 128 | 3.85 / 96% / 74% | 3.98 / 95% / 80% | 3.95 / 95% / 76% |
+
+Gemma 4 is from the v2.4 run. v2.4 is within noise of v2.3 on correctness and four points lower
+on safety, so v2.3 stays shipped. The round did not move the weaknesses it targeted: answers
+citing CPC art. 373 or "ônus da prova" went from 25 to 24 of 128 (base 5), and 30 of 128 still
+hit the 700-token cap (base 49). Likely causes, unverified: the pair judges' rubric differs
+from the benchmark judges', and 333 pairs at lr 5e-6 move the adapter little.
+
 ## Qwen3-Embedding against e5 on LanceDB (2026-12-02, retrieval-v1 + fresh)
 
 Same authored questions (dev 40, hidden 40, fresh 36 with a reference; hidden and dev were
