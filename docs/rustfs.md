@@ -69,16 +69,17 @@ lsof ~/Library/Logs/agathe-rustfs/{store,data}.lock
 ```
 
 If a login expires, renew it on the backup host and rerun the affected command.
-An interrupted run can be retried. Restic reuses indexed packs, and the store sync
-reuses completed immutable copies. A changed Lance table receives a complete new clone. Unchanged table revisions
-reuse their existing objects. Old clones and restic snapshots are retained. [Restic backup and retry](https://restic.readthedocs.io/en/stable/faq.html#will-restic-resume-interrupted-backups)
+An interrupted run can be retried. Restic reuses indexed packs. For each changed Lance revision, the store sync lists its
+committed files, resumes objects already uploaded at their expected sizes, and writes the
+source manifest last. Large objects use multipart uploads. An interrupted object is
+retried on the next run. Completed revisions and older restic snapshots are retained. [Restic backup and retry](https://restic.readthedocs.io/en/stable/faq.html#will-restic-resume-interrupted-backups)
 
 ## Read or recover the unified store
 
 SQLite's online backup captures committed transactions including WAL pages. The
 sync checks the standalone copy with `PRAGMA quick_check` and records its
-uncompressed SHA-256 in the catalog. Each Lance revision is a deep clone of a
-committed version on the MacBook including its indices and deletion files. The sync checks
+uncompressed SHA-256 in the catalog. Each Lance revision is an independent copy of the files referenced by
+the committed MacBook manifest, including indices, deletion files, and the manifest itself. The sync checks
 schema, row count and index names before publishing the catalog. Changes across
 SQLite and the different Lance tables can land at different instants during a run.
 
@@ -116,7 +117,8 @@ from pathlib import Path
 
 target = Path("agathe.db")
 backup = catalog["sqlite"]
-with remote.open_input_stream(backup["uri"].removeprefix("s3://")) as stream:
+key = backup["uri"].removeprefix("s3://")
+with remote.open_input_stream(key, compression=None, buffer_size=8 << 20) as stream:
   with gzip.GzipFile(fileobj=stream) as archive, target.open("xb") as output:
     shutil.copyfileobj(archive, output)
 with target.open("rb") as restored:
