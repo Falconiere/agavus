@@ -46,9 +46,10 @@ def sqlite_snapshot(source: Path, target: Path) -> str:
     return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def macbook_tables(config: Deployment) -> dict[str, str]:
-  """Run the same mirror code over SSH, using the MacBook's own Infisical login."""
-  root = f"s3://{config.bucket}/store/tables"
+def macbook_process(config: Deployment, *, watch: bool) -> subprocess.CompletedProcess[bytes]:
+  """Run the mirror on the MacBook using its own Infisical login."""
+  prefix = "live/lancedb" if watch else "store/tables"
+  root = f"s3://{config.bucket}/{prefix}"
   command = [
     "infisical",
     "run",
@@ -71,12 +72,30 @@ def macbook_tables(config: Deployment) -> dict[str, str]:
     root,
     config.endpoint,
   ]
+  if watch:
+    command.append("--watch")
   remote = "cd ~/Projects/ccvps/agavus && exec " + shlex.join(command)
   with Path(lance_mirror.__file__).open("rb") as program:
-    raw = subprocess.check_output(
-      ["ssh", "-T", "-oBatchMode=yes", "macbook", remote], stdin=program
+    return subprocess.run(
+      [
+        "ssh",
+        "-T",
+        "-oBatchMode=yes",
+        "-oServerAliveInterval=15",
+        "-oServerAliveCountMax=3",
+        "macbook",
+        remote,
+      ],
+      stdin=program,
+      stdout=None if watch else subprocess.PIPE,
+      check=True,
     )
-  tables = json.loads(raw)
+
+
+def macbook_tables(config: Deployment) -> dict[str, str]:
+  """Read the verified immutable catalog from the MacBook."""
+  root = f"s3://{config.bucket}/store/tables"
+  tables = json.loads(macbook_process(config, watch=False).stdout)
   if (
     not isinstance(tables, dict)
     or not tables
@@ -133,6 +152,9 @@ def sync(data: Path, work: Path, config: Deployment) -> None:
 def main() -> None:
   """Serialize manual and scheduled syncs on the authoritative host."""
   config = Deployment(*sys.argv[1:5])
+  if sys.argv[5:] == ["--watch-lance"]:
+    macbook_process(config, watch=True)
+    return
   data = load_settings().data_dir.resolve()
   with store_path(data).parent.joinpath(".rustfs-sync.lock").open("a") as lock:
     fcntl.flock(lock, fcntl.LOCK_EX)

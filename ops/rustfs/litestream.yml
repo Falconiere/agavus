@@ -1,0 +1,10 @@
+dbs:
+  - path: ${AGATHE_SQLITE_PATH}
+    replica:
+      type: s3
+      endpoint: ${AGATHE_RUSTFS_ENDPOINT}
+      region: us-east-1
+      bucket: ${AGATHE_RUSTFS_BUCKET}
+      path: live/sqlite/agathe
+      sync-interval: 1s
+      concurrency: 2

@@ -11,7 +11,7 @@ Code lives in this repo (`src/agavus/store/`); the store file is
 The owner approved moving the live corpus, Planalto search index and active dialogue
 journals into the local unified store on 2026-12-01. The unified database is private
 and becomes authoritative for those records after verified cutover. The Mac mini mirrors SQLite and
-the MacBook's current LanceDB tables to private RustFS. The catalog, backup schedule and restore steps are
+the MacBook's committed LanceDB revisions to private RustFS continuously. Litestream follows the mini's SQLite WAL. The catalog, backup schedule and restore steps are
 in [RustFS sync and recovery](rustfs.md). Public releases still stage their standalone model
 artifact from public inputs.
 The store reads the separate fluency workspace, raw captures and frozen experiment

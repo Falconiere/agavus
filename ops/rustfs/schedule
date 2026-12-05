@@ -4,23 +4,24 @@ set -eu
 umask 077
 cd "$(dirname "$0")/../.."
 case "${1:-}" in
+  sqlite|lance) interval=0 ;;
   store) interval=3600 ;;
   data) interval=86400 ;;
-  *) echo "Usage: $0 store | data" >&2; exit 2 ;;
+  *) echo "Usage: $0 sqlite | lance | store | data" >&2; exit 2 ;;
 esac
 job=$1
 logs="$HOME/Library/Logs/agathe-rustfs"
 mkdir -p "$logs"
 exec 9>"$logs/$job.lock"
 /usr/bin/lockf -st 0 9 || { echo "$job worker already running" >&2; exit 1; }
-echo "Scheduled $job every $interval seconds. Log: $logs/$job.log"
+echo "Starting $job worker. Log: $logs/$job.log"
 while :; do
   sleep "$interval"
   if ops/rustfs/run "$job" >>"$logs/$job.log" 2>&1; then
     date -u "+%FT%TZ completed $job"
-    case "$job" in store) interval=3600 ;; data) interval=86400 ;; esac
+    case "$job" in store) interval=3600 ;; data) interval=86400 ;; *) interval=15 ;; esac
   else
-    date -u "+%FT%TZ failed $job; retry in 15 minutes"
-    interval=900
+    case "$job" in sqlite|lance) interval=15 ;; *) interval=900 ;; esac
+    date -u "+%FT%TZ failed $job; retry in $interval seconds"
   fi
 done

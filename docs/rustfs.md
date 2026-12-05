@@ -10,6 +10,8 @@ rules](corpus/privacy.md) still govern access, exports and public releases.
 
 | Destination in the private bucket | Contents | Schedule on the Mac |
 | --- | --- | --- |
+| `live/sqlite/agathe/` | Litestream SQLite recovery stream from the mini | Checks committed WAL changes every second |
+| `live/lancedb/<table>.lance/` | Committed Lance data and manifests from the MacBook | Checks for commits every five seconds |
 | `store/current.json` | Catalog pointing to a checked SQLite snapshot and independent, queryable Lance table revisions | Every hour |
 | `backups/data/` | Encrypted, deduplicated restic repository containing the full configured data directory | Every 24 hours |
 
@@ -68,7 +70,7 @@ rex session new agathe-rustfs --window store --cwd "$PWD" -- ./ops/rustfs/schedu
 rex window new -s agathe-rustfs data --cwd "$PWD" -- ./ops/rustfs/schedule data
 ```
 
-The two workers run independently. Each waits one interval before its first run
+The hourly and daily workers run independently. Each waits one interval before its first run
 and between successful runs. A failed job retries after 15 minutes. Each worker
 holds its own lock. Keep its terminal running in a session with data-volume access.
 
@@ -82,6 +84,41 @@ An interrupted run can be retried. Restic reuses indexed packs. For each changed
 committed files, resumes objects already uploaded at their expected sizes, and writes the
 source manifest last. Large objects use multipart uploads. An interrupted object is
 retried on the next run. Completed revisions and older restic snapshots are retained. [Restic backup and retry](https://restic.readthedocs.io/en/stable/faq.html#will-restic-resume-interrupted-backups)
+
+## Continuous replication
+
+Install Litestream 0.5 on the mini. Its S3 endpoint and bucket come from the private
+project `.env`. Each host uses its own Infisical login for object storage credentials.
+The MacBook remains the Lance writer. Both live replicas are for recovery and reading.
+
+```sh
+brew install benbjohnson/litestream/litestream
+rex window new -s agathe-rustfs sqlite --cwd "$PWD" -- ./ops/rustfs/schedule sqlite
+rex window new -s agathe-rustfs lance --cwd "$PWD" -- ./ops/rustfs/schedule lance
+ops/rustfs/run sqlite-status
+```
+
+These workers start immediately. The mini keeps an SSH connection to the MacBook
+for the Lance watcher and reconnects after a disconnect. Each worker writes a private
+log under `~/Library/Logs/agathe-rustfs/`. Recreate both windows after a host reboot.
+A network outage increases lag. A worker can catch up while the source history still exists.
+
+Litestream follows the SQLite WAL and uses its own transaction IDs and retention.
+Restore to a new file in a private directory. Run a SQLite integrity check before use.
+
+```sh
+recovery=$(mktemp -d)
+ops/rustfs/run sqlite-restore "$recovery/agathe.db"
+sqlite3 -readonly "$recovery/agathe.db" 'PRAGMA quick_check;'
+```
+
+For Lance, open `s3://<bucket>/live/lancedb/<table>.lance` with the private endpoint and
+credentials. A fresh live table starts at a complete committed source revision. The
+watcher publishes subsequent versions in order, reuses immutable payloads, and writes
+each manifest last. Lance readers can open a specific published version. Keep source
+versions until replication catches up. A missing or conflicting source revision
+requires checking the writer's history before resuming. Dropping a source table
+retains its published recovery history. Never write to the live prefix from a second writer.
 
 ## Read or recover the unified store
 

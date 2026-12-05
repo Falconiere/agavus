@@ -13,6 +13,23 @@ fi
 : "${AGATHE_RUSTFS_BUCKET:?Set the private bucket name}"
 repository="s3:$AGATHE_RUSTFS_ENDPOINT/$AGATHE_RUSTFS_BUCKET/backups/data"
 case "${1:-}" in
+  lance)
+    exec uv run --frozen --extra store-sync python scripts/sync_store.py "$AGATHE_INFISICAL_PROJECT_ID" "$AGATHE_INFISICAL_URL" "$AGATHE_RUSTFS_ENDPOINT" "$AGATHE_RUSTFS_BUCKET" --watch-lance
+    ;;
+  sqlite|sqlite-status|sqlite-restore)
+    sqlite_path=$(uv run --frozen python -c 'from agavus.config.settings import load_settings; from agavus.store.live_paths import store_path; print(store_path(load_settings().data_dir).resolve())')
+    export AGATHE_SQLITE_PATH="$sqlite_path"
+    config=ops/rustfs/litestream.yml
+    case "$1" in
+      sqlite)
+        test -f "$sqlite_path" || { echo "SQLite source missing: $sqlite_path" >&2; exit 1; }
+        set -- litestream replicate -config "$config" ;;
+      sqlite-status) set -- litestream status -config "$config" "$sqlite_path" ;;
+      sqlite-restore)
+        [ "$#" -eq 2 ] || { echo "Usage: $0 sqlite-restore <new-file>" >&2; exit 2; }
+        set -- litestream restore -config "$config" -o "$2" "$sqlite_path" ;;
+    esac
+    ;;
   store)
     set -- env TMPDIR=/tmp uv run --frozen --extra store-sync python scripts/sync_store.py "$AGATHE_INFISICAL_PROJECT_ID" "$AGATHE_INFISICAL_URL" "$AGATHE_RUSTFS_ENDPOINT" "$AGATHE_RUSTFS_BUCKET"
     ;;
@@ -27,7 +44,7 @@ case "${1:-}" in
     set -- restic -o s3.region=us-east-1 -o s3.bucket-lookup=path -r "$repository" "$@"
     ;;
   *)
-    echo "Usage: $0 store | data | restic <arguments>" >&2
+    echo "Usage: $0 sqlite | lance | sqlite-status | sqlite-restore <new-file> | store | data | restic <arguments>" >&2
     exit 2
     ;;
 esac
