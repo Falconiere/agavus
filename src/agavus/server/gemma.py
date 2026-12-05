@@ -9,7 +9,7 @@ NDJSON lines: text pieces, then metrics and the excerpts shown as sources.
 
 import json
 import urllib.request
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from math import ceil
 from time import perf_counter
@@ -17,6 +17,7 @@ from time import perf_counter
 from agavus.model.law_search import Hit
 from agavus.model.repair import unsupported
 from agavus.model.sft_context import CONTEXT_CHARS, with_context
+from agavus.server.research import Steps, completions
 
 # The owner's purpose: a firm advocate for whoever is asking, including people facing false
 # accusations; she never presumes the other party lies nor helps anyone get around a court order.
@@ -53,6 +54,7 @@ type Messages = list[dict[str, str]]
 type Turns = Sequence[tuple[str, str]]
 type Hits = Callable[[str, Turns], Sequence[Hit]]  # (question, earlier turns) -> excerpts
 type Count = Callable[[Messages], int]
+type Research = Callable[[str, Turns], Steps]  # (question, earlier turns) -> notes, excerpts
 
 
 @dataclass(frozen=True)
@@ -71,6 +73,7 @@ class Gemma:
   thinking: bool = False  # Gemma 4's thinking mode: a separate thought precedes the answer
   context: int = CONTEXT  # the server's window in tokens: prompt and reply together
   excerpt: int = CONTEXT_CHARS  # characters each excerpt keeps (whole articles on the MacBook)
+  research: Research | None = None  # Gemma 4 alone calls tools first (server/research.py)
 
 
 @dataclass(frozen=True)
@@ -171,12 +174,7 @@ def _streamed(
 ) -> Iterator[tuple[str, str]]:
   """One attempt's ("text" | "thinking", piece) pieces; raises OSError or ValueError when the
   server does not answer."""
-  call = urllib.request.Request(
-    f"{url}/v1/chat/completions",
-    json.dumps(body, ensure_ascii=False).encode(),
-    {"Content-Type": "application/json"},
-  )
-  with urllib.request.urlopen(call, timeout=180) as stream:
+  with urllib.request.urlopen(completions(url, body), timeout=180) as stream:
     yield from deltas(stream, usage)
 
 
@@ -186,6 +184,30 @@ def faults(text: str, turn: str) -> list[str]:
   return unsupported(text, turn) if text.strip() else ["resposta vazia"]
 
 
+def _researched(gemma: Gemma, turns: Turns) -> Generator[bytes, None, list[Hit]]:
+  """The research step's notes as thought lines, then the excerpts it found (none without)."""
+  if gemma.research is None:
+    return []
+  *earlier, (_, question) = turns
+  steps = gemma.research(question, earlier)
+  while True:
+    try:
+      note = next(steps)
+    except StopIteration as done:
+      return list(done.value)
+    yield line({"thinking": note})
+
+
+def first(found: Sequence[Hit], hits: Hits) -> Hits:
+  """The research's excerpts first, then the search's, each article once."""
+  seen = {hit.origin_ref for hit in found}
+
+  def merged(question: str, earlier: Turns) -> list[Hit]:
+    return [*found, *(hit for hit in hits(question, earlier) if hit.origin_ref not in seen)]
+
+  return merged if found else hits
+
+
 def answer(gemma: Gemma, turns: Sequence[tuple[str, str]]) -> Iterator[bytes]:
   """Stream Agathe's reply to the last user turn, then metrics and the excerpts shown.
 
@@ -193,9 +215,11 @@ def answer(gemma: Gemma, turns: Sequence[tuple[str, str]]) -> Iterator[bytes]:
   reason and the next attempt streams in its place, up to ATTEMPTS; the last one stands."""
   began = perf_counter()
   model = chosen(gemma, turns)
+  researched = yield from _researched(gemma, turns)
   reply = reply_tokens(gemma)
   limits = Limits(gemma.context, reply, gemma.excerpt)
-  messages, found = request(turns, gemma.hits, counter(gemma.url, model), limits)
+  hits = first(researched, gemma.hits)
+  messages, found = request(turns, hits, counter(gemma.url, model), limits)
   body = {
     "model": model,
     "messages": messages,
@@ -229,6 +253,7 @@ def answer(gemma: Gemma, turns: Sequence[tuple[str, str]]) -> Iterator[bytes]:
     "generated": True,
     "model": model,
     "attempts": attempt,
+    "researched": len(researched),
   }
   sources = [{"name": h.name, "number": h.number, "origin_ref": h.origin_ref} for h in found]
   yield line({"metrics": metrics, "sources": sources})

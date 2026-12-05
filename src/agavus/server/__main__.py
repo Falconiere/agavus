@@ -5,6 +5,7 @@ import json
 import sys
 from collections.abc import Callable, Sequence
 from contextlib import suppress
+from functools import partial
 from pathlib import Path
 from socketserver import ThreadingMixIn
 from wsgiref.simple_server import WSGIServer, make_server
@@ -30,6 +31,7 @@ from agavus.retrieve.encoder import IndexEncoder, load_encoder
 from agavus.retrieve.research import FOLDER, Passage, encoder_table, nearest
 from agavus.server.api import application
 from agavus.server.gemma import CONTEXT, Gemma
+from agavus.server.research import Tools, official_web, research
 
 # A window above the GPU's 7,168 tokens (the MacBook) shows longer excerpts: up to 4,000
 # characters each, 24,000 in all (about 7k tokens, ~23 s to read at 300 tokens/s on the MacBook).
@@ -87,6 +89,10 @@ def _gemma(options: argparse.Namespace, data_dir: Path) -> Gemma:
   search = panel_search(data_dir)
   if options.gemma_context > CONTEXT:  # room for whole articles: they are no longer cut at 1,200
     search.budget, search.full = LONG_BUDGET, LONG_EXCERPT
+  web = official_web(load_settings().exa_api_key)
+  tools = Tools(search.by_meaning, search.fetch, search.precedents, web)
+  url, name = options.gemma_research, options.gemma_research_model
+  researcher = partial(research, url, name, tools) if url else None
   return Gemma(
     options.gemma,
     options.gemma_model,
@@ -96,6 +102,7 @@ def _gemma(options: argparse.Namespace, data_dir: Path) -> Gemma:
     options.gemma_thinking,
     options.gemma_context,
     LONG_EXCERPT if options.gemma_context > CONTEXT else CONTEXT_CHARS,
+    researcher,
   )
 
 
@@ -132,6 +139,15 @@ def serve(arguments: Sequence[str]) -> int:
     "--gemma-base",
     default="",
     help="modelo base para perguntas fora de família e Maria da Penha (ex.: gemma-4-12b-it)",
+  )
+  parser.add_argument(
+    "--gemma-research",
+    metavar="URL",
+    default="",
+    help="Gemma 4 sozinho pesquisa antes (ferramentas)",
+  )
+  parser.add_argument(
+    "--gemma-research-model", default="gemma-4-12b-it", help="modelo que pesquisa"
   )
   options = parser.parse_args(arguments)
   run: Path = options.pilot or options.run

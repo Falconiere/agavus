@@ -321,6 +321,14 @@ class NamedSearch:
       return hit
     return found if found is not None and len(found.text) >= len(hit.text) else hit
 
+  def by_meaning(self, query: str, limit: int = 5) -> list[Hit]:
+    """The best few whole articles by meaning (the chat's research tool `search_law`)."""
+    return [self.whole(hit) for hit in self._meaning(query)[:limit]]
+
+  def precedents(self, query: str, limit: int = 5) -> list[Hit]:
+    """The closest STF/STJ precedents (the research tool `search_precedents`)."""
+    return list(self._precedents(query))[:limit]
+
   def _fetched(self, answers: Sequence[Named]) -> list[tuple[Hit, int]]:
     """The panel's articles the store holds, best ranked first, with their votes."""
     found = [(self.fetch(*pair), votes) for pair, votes in ranked(answers)]

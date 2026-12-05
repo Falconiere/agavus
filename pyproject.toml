@@ -11,6 +11,7 @@ license = "MIT"
 requires-python = ">=3.12"
 dependencies = [
     "beautifulsoup4>=4.15.0",
+    "exa-py>=2.30.0",
     "httpx>=0.28.1",
     "huggingface-hub>=2.4.0",
     "lancedb>=0.30",

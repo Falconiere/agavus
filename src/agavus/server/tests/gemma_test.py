@@ -1,10 +1,6 @@
 """Agathe's GPU answers: the excerpts ride on the last turn and the stream becomes chat text."""
 
 import json
-import threading
-from collections.abc import Iterator
-from contextlib import contextmanager
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from agavus.model.law_search import Hit
 from agavus.model.sft_context import with_context
@@ -24,6 +20,7 @@ from agavus.server.gemma import (
   request,
   tokens,
 )
+from agavus.server.tests.local import local_server, streamed
 
 LMP = "Lei nº 11.340, de 7 de agosto de 2006"
 PROMPT_TOKENS = 2609
@@ -141,47 +138,15 @@ def test_out_of_scope_questions_go_to_the_base_model() -> None:
   assert chosen(Gemma("http://x", "agathe", _search), [("user", "usucapião")]) == "agathe"
 
 
-@contextmanager
-def _server(replies: list[str]) -> Iterator[str]:
-  """A local OpenAI-style server that streams `replies` in turn, like mlx_lm.server."""
-
-  def post(handler: BaseHTTPRequestHandler) -> None:
-    handler.rfile.read(int(handler.headers["Content-Length"]))
-    if handler.path != "/v1/chat/completions":  # /tokenize: the chat falls back to its estimate
-      handler.send_error(404)
-      return
-    text = replies.pop(0)
-    events = [
-      {"choices": [{"delta": {"content": text}}]},
-      {"choices": [], "usage": {"prompt_tokens": 9}},
-    ]
-    body = "".join(f"data: {json.dumps(e)}\n\n" for e in events) + "data: [DONE]\n\n"
-    handler.send_response(200)
-    handler.send_header("Content-Type", "text/event-stream")
-    handler.end_headers()
-    handler.wfile.write(body.encode())
-
-  def quiet(_: BaseHTTPRequestHandler, *__: object) -> None:
-    return
-
-  # http.server calls the fixed hook name do_POST; a type() class keeps it out of a def.
-  reply = type("Reply", (BaseHTTPRequestHandler,), {"do_POST": post, "log_message": quiet})
-  server = ThreadingHTTPServer(("127.0.0.1", 0), reply)
-  threading.Thread(target=server.serve_forever, daemon=True).start()
-  try:
-    yield f"http://127.0.0.1:{server.server_address[1]}"
-  finally:
-    server.shutdown()
-
-
 def test_an_answer_citing_what_was_not_shown_is_written_again() -> None:
   wrong, right = "Pelo art. 19, § 9º, cabe revisão.", "Pelo art. 19, o juiz pode rever a medida."
-  with _server([wrong, right]) as url:
+  replies = [wrong, right]
+  with local_server(lambda _: streamed(replies.pop(0))) as url:
     events = [
       json.loads(raw)
       for raw in answer(Gemma(url, "agathe", _search), [("user", "Como revogar a medida?")])
     ]
   kinds = [next(iter(event)) for event in events]
   assert kinds == ["text", "retry", "text", "metrics"]
-  assert events[2]["text"] == right and events[-1]["metrics"]["attempts"] == len([wrong, right])
+  assert events[2]["text"] == right and events[-1]["metrics"]["attempts"] == len((wrong, right))
   assert faults(right, TURN_SHOWN) == [] and faults("  ", TURN_SHOWN) == ["resposta vazia"]

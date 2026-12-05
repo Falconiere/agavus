@@ -47,6 +47,16 @@ come from the named search (`agavus.model.named_search`, 2-5 s a question on the
 2026-12-04 the chat runs on the MacBook, and Agathe can be served there with `mlx_lm.server`
 (`data/lab/chat/serve_agathe.sh`) as well as on a rented GPU.
 
+`--gemma-research URL` adds a research step (`agavus.server.research`): Gemma 4 alone, served
+beside Agathe (`--gemma-research-model`), reads the question and calls tools for up to three
+rounds: the law store by meaning, one article by law and number, STF/STJ precedents, and Exa's
+web search limited to official sites (Planalto, `jus.br`, `def.br`, `leg.br`, `gov.br`;
+`EXA_API_KEY`, US$ 0.007 a search). What it finds goes first among Agathe's excerpts, web pages
+labeled "Pesquisa em <site>" so they are never cited as law, and each call shows in the folded
+thought. A query with personal data (CPF, e-mail, phone) is never searched. The split exists
+because Agathe's adapter lost Gemma 4's tool calling: 1 of 16 calls against 15 of 16 for Gemma
+alone on eight chat questions (2026-12-04, `data/lab/chat/tool_probe.py`).
+
 A name answers 502 while its process is stopped.
 
 ## What the page shows
