@@ -53,6 +53,8 @@ to make a gate pass — fix the code.
 - **Pure Python, CPU-only.** Never add Node/npm deps or GPU-required code.
   The LLM lab (`docs/llm-lab.md`) may *use* a GPU but never require one.
   Everything runs through `uv`.
+- **Private storage deployment.** Keep endpoints and project identifiers in the ignored
+  project `.env`. Keep credentials in Infisical. Use empty fields in `.env.example`.
 - **Corpus never in git.** Public repo + LGPD. Real data only in gitignored
   `data/` (`AGAVUS_DATA_DIR`); git holds code, taxonomy tables, and
   **synthetic** fixtures only. Never weaken the staged-data guard.

@@ -3,23 +3,32 @@
 The Mac mini supplies the unified SQLite database and the full-directory backup from
 its configured `AGAVUS_DATA_DIR`. The MacBook supplies the live LanceDB tables from
 `~/Projects/ccvps/agavus/data/store/lancedb`, including the psychology references.
-The Mac mini coordinates publication to the `agathe` bucket at `https://storage.example.invalid`, using
+The Mac mini coordinates publication to the private bucket selected on the host, using
 S3 path-style addressing and region `us-east-1`. The owner approved backups of the
 project data directory to this self-hosted service. The [corpus privacy
 rules](corpus/privacy.md) still govern access, exports and public releases.
 
-| Destination in `s3://example-bucket/` | Contents | Schedule on the Mac |
+| Destination in the private bucket | Contents | Schedule on the Mac |
 | --- | --- | --- |
 | `store/current.json` | Catalog pointing to a checked SQLite snapshot and independent, queryable Lance table revisions | Every hour |
 | `backups/data/` | Encrypted, deduplicated restic repository containing the full configured data directory | Every 24 hours |
 
+## Private host configuration
+
+Set `AGATHE_INFISICAL_URL`, `AGATHE_INFISICAL_PROJECT_ID`, `AGATHE_RUSTFS_ENDPOINT`
+and `AGATHE_RUSTFS_BUCKET` in the operator environment or in the gitignored
+project `.env` on the Mac mini (mode `0600`). The runner loads it with `uv --env-file`.
+The tracked `.env.example` contains only empty fields for the private deployment. Keep deployment URLs, identifiers and secret values out of this public
+repository, including its examples, logs and issues. The MacBook fetches credentials
+using its own Infisical login.
+
 ## Credentials and permissions
 
-The Infisical project **agathe**, environment **prod**, root folder, holds
+The configured production Infisical project holds
 `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` for the dedicated RustFS service
-account `agathe-lancedb-prod`. It also holds `RESTIC_PASSWORD`, the encryption
+account. It also holds `RESTIC_PASSWORD`, the encryption
 password required to recover the full-directory backups. Preserve that password
-when rotating the S3 key. The **rustfs** project holds the separate administrative
+when rotating the S3 key. The administrative Infisical project holds the separate administrative
 credentials used for provisioning.
 
 RustFS evaluates the service account's embedded session policy together with its
@@ -28,8 +37,8 @@ reports `impliedPolicy: false` on the account. [RustFS IAM](https://docs.rustfs.
 
 | Resource | S3 actions |
 | --- | --- |
-| `arn:aws:s3:::agathe` | `ListBucket`, `GetBucketLocation`, `ListBucketMultipartUploads` |
-| `arn:aws:s3:::agathe/*` | `GetObject`, `PutObject`, `DeleteObject`, `AbortMultipartUpload`, `ListMultipartUploadParts` |
+| `arn:aws:s3:::<bucket>` | `ListBucket`, `GetBucketLocation`, `ListBucketMultipartUploads` |
+| `arn:aws:s3:::<bucket>/*` | `GetObject`, `PutObject`, `DeleteObject`, `AbortMultipartUpload`, `ListMultipartUploadParts` |
 
 The access key can delete objects throughout this bucket, including backup packs.
 Use it only on trusted private infrastructure. Keep secret values in Infisical.
@@ -89,15 +98,20 @@ scratch directory and compare the resulting file's SHA-256 with the catalog.
 The following read-only check opens every remote table without printing passages.
 
 ```sh
-infisical run --projectId 00000000-0000-0000-0000-000000000000 --env prod -- \
+# Open a private operator shell first.
+uv run --no-project --env-file .env -- sh
+# Inside that shell:
+infisical run --domain "$AGATHE_INFISICAL_URL" --projectId "$AGATHE_INFISICAL_PROJECT_ID" --env prod -- \
   uv run --frozen --extra store-sync python - <<'PY'
 import json
+import os
 import lance
 from pyarrow import fs
 
-endpoint = "https://storage.example.invalid"
+endpoint = os.environ["AGATHE_RUSTFS_ENDPOINT"]
+bucket = os.environ["AGATHE_RUSTFS_BUCKET"]
 remote = fs.S3FileSystem(region="us-east-1", endpoint_override=endpoint)
-with remote.open_input_stream("agathe/store/current.json") as stream:
+with remote.open_input_stream(f"{bucket}/store/current.json") as stream:
   catalog = json.load(stream)
 for name, uri in catalog["tables"].items():
   table = lance.dataset(uri, storage_options={"aws_endpoint": endpoint, "aws_region": "us-east-1"})

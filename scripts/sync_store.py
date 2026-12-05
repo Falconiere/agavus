@@ -10,6 +10,7 @@ import sqlite3
 import subprocess
 import sys
 from contextlib import closing
+from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -19,8 +20,15 @@ from agavus.config.settings import load_settings
 from agavus.store import lance_mirror
 from agavus.store.live_paths import store_path
 
-ENDPOINT = "https://storage.example.invalid"
-BUCKET = "agathe"
+
+@dataclass(frozen=True)
+class Deployment:
+  """Private runtime coordinates supplied by the operator."""
+
+  project: str
+  vault: str
+  endpoint: str
+  bucket: str
 
 
 def sqlite_snapshot(source: Path, target: Path) -> str:
@@ -38,17 +46,17 @@ def sqlite_snapshot(source: Path, target: Path) -> str:
     return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def macbook_tables(project: str) -> dict[str, str]:
+def macbook_tables(config: Deployment) -> dict[str, str]:
   """Run the same mirror code over SSH, using the MacBook's own Infisical login."""
-  root = f"s3://{BUCKET}/store/tables"
+  root = f"s3://{config.bucket}/store/tables"
   command = [
     "infisical",
     "run",
     "--silent",
     "--domain",
-    "https://secrets.example.invalid",
+    config.vault,
     "--projectId",
-    project,
+    config.project,
     "--env",
     "prod",
     "--",
@@ -61,7 +69,7 @@ def macbook_tables(project: str) -> dict[str, str]:
     "-",
     "data/store/lancedb",
     root,
-    ENDPOINT,
+    config.endpoint,
   ]
   remote = "cd ~/Projects/ccvps/agavus && exec " + shlex.join(command)
   with Path(lance_mirror.__file__).open("rb") as program:
@@ -81,11 +89,13 @@ def macbook_tables(project: str) -> dict[str, str]:
   return dict(tables)
 
 
-def mirror_sqlite(data: Path, work: Path, remote: fs.S3FileSystem) -> dict[str, str]:
+def mirror_sqlite(
+  data: Path, work: Path, remote: fs.S3FileSystem, config: Deployment
+) -> dict[str, str]:
   """Upload the independently restorable unified SQLite snapshot from the Mac mini."""
   snapshot = work / "agathe.db"
   digest = sqlite_snapshot(store_path(data), snapshot)
-  key = f"{BUCKET}/store/sqlite/{digest}/agathe.db.gz"
+  key = f"{config.bucket}/store/sqlite/{digest}/agathe.db.gz"
   compressed = work / "agathe.db.gz"
   with (
     snapshot.open("rb") as src,
@@ -102,29 +112,32 @@ def mirror_sqlite(data: Path, work: Path, remote: fs.S3FileSystem) -> dict[str, 
   return {"uri": f"s3://{key}", "sha256": digest}
 
 
-def sync(data: Path, work: Path, project: str) -> None:
+def sync(data: Path, work: Path, config: Deployment) -> None:
   """Publish the catalog after both source hosts have supplied their snapshots."""
-  remote = fs.S3FileSystem(region="us-east-1", endpoint_override=ENDPOINT, background_writes=False)
-  sqlite = mirror_sqlite(data, work, remote)
-  tables = macbook_tables(project)
+  remote = fs.S3FileSystem(
+    region="us-east-1", endpoint_override=config.endpoint, background_writes=False
+  )
+  sqlite = mirror_sqlite(data, work, remote, config)
+  tables = macbook_tables(config)
   catalog = {"sqlite": sqlite, "tables": tables}
-  current = f"{BUCKET}/store/current.json"
+  current = f"{config.bucket}/store/current.json"
   body = (json.dumps(catalog, indent=2, sort_keys=True) + "\n").encode()
   with remote.open_output_stream(current) as out:
     out.write(body)
   with remote.open_input_stream(current) as check:
     if check.read() != body:
       raise ValueError("Catalog read-back failed")
-  print(f"Verified SQLite and {len(tables)} Lance tables in s3://{BUCKET}/store/current.json")
+  print(f"Verified SQLite and {len(tables)} Lance tables in store/current.json")
 
 
 def main() -> None:
   """Serialize manual and scheduled syncs on the authoritative host."""
+  config = Deployment(*sys.argv[1:5])
   data = load_settings().data_dir.resolve()
   with store_path(data).parent.joinpath(".rustfs-sync.lock").open("a") as lock:
     fcntl.flock(lock, fcntl.LOCK_EX)
     with TemporaryDirectory(prefix="agathe-sync-") as folder:
-      sync(data, Path(folder), sys.argv[1])
+      sync(data, Path(folder), config)
 
 
 if __name__ == "__main__":

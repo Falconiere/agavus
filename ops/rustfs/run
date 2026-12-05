@@ -3,11 +3,18 @@
 set -eu
 umask 077
 cd "$(dirname "$0")/../.."
-project=00000000-0000-0000-0000-000000000000
-repository=s3:https://storage.example.invalid/agathe/backups/data
+if [ -f .env ] && [ "${1:-}" != --env-loaded ]; then
+  exec uv run --no-project --env-file .env -- ops/rustfs/run --env-loaded "$@"
+fi
+[ "${1:-}" != --env-loaded ] || shift
+: "${AGATHE_INFISICAL_PROJECT_ID:?Set the private Infisical project ID}"
+: "${AGATHE_INFISICAL_URL:?Set the private Infisical address}"
+: "${AGATHE_RUSTFS_ENDPOINT:?Set the private S3 endpoint}"
+: "${AGATHE_RUSTFS_BUCKET:?Set the private bucket name}"
+repository="s3:$AGATHE_RUSTFS_ENDPOINT/$AGATHE_RUSTFS_BUCKET/backups/data"
 case "${1:-}" in
   store)
-    set -- env TMPDIR=/tmp uv run --frozen --extra store-sync python scripts/sync_store.py "$project"
+    set -- env TMPDIR=/tmp uv run --frozen --extra store-sync python scripts/sync_store.py "$AGATHE_INFISICAL_PROJECT_ID" "$AGATHE_INFISICAL_URL" "$AGATHE_RUSTFS_ENDPOINT" "$AGATHE_RUSTFS_BUCKET"
     ;;
   data)
     data=$(uv run --frozen python -c 'from agavus.config.settings import load_settings; print(load_settings().data_dir.resolve())')
@@ -24,5 +31,5 @@ case "${1:-}" in
     exit 2
     ;;
 esac
-exec infisical run --silent --domain https://secrets.example.invalid --projectId "$project" \
+exec infisical run --silent --domain "$AGATHE_INFISICAL_URL" --projectId "$AGATHE_INFISICAL_PROJECT_ID" \
   --env prod -- "$@"
