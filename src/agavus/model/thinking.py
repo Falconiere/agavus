@@ -40,7 +40,7 @@ from agavus.model.train_set import TARGET as BEFORE
 from agavus.model.train_set import save
 from agavus.model.writers import FAILURES, REVIEWERS, WRITER, asker
 
-TARGET = Path("lab/sft/v2.7")  # v2.6 (2026-12-04) cut excerpts at 1,200 characters, some fragments
+TARGET = Path("lab/sft/v2.8")  # v2.8: v2.7 (2026-12-05) with literal quotes in each thought
 EXCERPT = 2_500  # characters an excerpt keeps: most articles whole, rows still within 7,168 tokens
 NEAR_MISS = 0.22  # of the questions; only those citing an article can defer: ~15% of the set
 SEED = 6
@@ -51,6 +51,7 @@ WORKERS = 24  # OpenRouter calls in flight: each trace waits ~20 s on the writer
 CLI_WORKERS = 8  # subscription CLI calls in flight: more hit their rate limits
 SECOND_WRITER = "Muse"  # rewrites a dropped trace; Claude refuses to write reasoning traces
 THINKING = {"enable_thinking": True}
+QUOTED = 12  # characters: shorter quoted words ("apoia") are labels, not copies of an excerpt
 PAIR = 2  # a question and its answer
 DEFERS = re.compile(r"não (?:trazem|traz|contêm|contém|respondem|responde|bastam|tratam)", re.I)
 _CITED = re.compile(r"art(?:igo)?s?\.?\s*(\d{1,3}\.\d{3}|\d{1,4})(?:º|°|o\b)?(-[A-Z])?", re.I)
@@ -63,15 +64,17 @@ referência aprovada e a decisão esperada. Escreva em português do Brasil:
 
 1. "pensamento" (até 250 palavras), nesta ordem, em linhas curtas:
    Questão: o ponto jurídico em uma frase.
-   Trechos: só os relevantes, cada um como "[n] apoia | apoia em parte | não se aplica: <as
-   palavras do trecho que importam>"; resuma os demais em "demais não se aplicam".
+   Trechos: só os relevantes, cada um como "[n] apoia | apoia em parte | não se aplica:
+   "<até 15 palavras copiadas letra por letra do trecho>"", seguido, se preciso, do que isso
+   significa para o caso; aspas só em cópia literal. Resuma os demais em "demais não se aplicam".
    Decisão: "responder", "responder em parte" ou "não há base nos trechos", igual à esperada.
    Posição: de que lado Agathe fica e por quê, sem presumir que a outra parte mente.
 2. "resposta" (até 300 palavras): abre com a conclusão firme a favor de quem pergunta, aplica os
    trechos aos fatos e dá caminhos práticos (provas, pedidos ao juiz, a quem recorrer).
    - Cita só artigos dos trechos mostrados; parágrafo, inciso ou alínea só como aparecem no trecho.
      A referência foi escrita para outros trechos: nunca cite dela um artigo que não está nos
-     trechos desta mensagem.
+     trechos desta mensagem. Atribua a cada artigo só o que as palavras copiadas no pensamento
+     dizem, sem ampliar o alcance da regra.
    - Se a decisão esperada é "não há base nos trechos", comece a resposta com "Os trechos
      mostrados não trazem a regra" e o ponto que falta; não cite artigo de memória. Se outros
      trechos apoiam parte da resposta, a decisão é "responder em parte": depois dessa abertura,
@@ -131,6 +134,20 @@ def _turns(row: Row) -> list[tuple[str, str]]:
 def defers(answer: str) -> bool:
   """Whether an answer opens by saying the excerpts do not hold the rule."""
   return bool(DEFERS.search(answer[:300]))
+
+
+def _flat(text: str) -> str:
+  return " ".join(text.lower().split())
+
+
+def misquoted(thought: str, turn: str) -> bool:
+  """Whether a quoted piece of the thought's ledger is not, word for word, in the excerpts
+  (v2.7 misread shown articles; v2.8's thoughts copy the words they rely on)."""
+  shown = _flat(turn)
+  quotes = re.findall(rf"[\"“]([^\"”\n]{{{QUOTED},}})[\"”]", thought)
+  cut = r"\[\.\.\.\]|\.\.\.|…"  # an elided quote is checked piece by piece
+  pieces = [p for q in quotes for p in re.split(cut, q) if len(p.strip()) >= QUOTED]
+  return any(_flat(p.strip(" ,;:.")) not in shown for p in pieces)
 
 
 def bare_quote(answer: str) -> bool:
@@ -279,6 +296,18 @@ def approved(verdicts: Sequence[Row]) -> bool:
   )
 
 
+def _fault(context: Row, thought: str, answer: str) -> str:
+  """The first rule a trace breaks before review, or ''."""
+  turn = cast(Messages, context["messages"])[-1]["content"]
+  if len(thought) > THOUGHT_CAP or len(answer) > CAP:
+    return "too long"
+  if unsupported(answer, turn) or unsupported(thought, turn):
+    return "cites what was not shown"
+  if misquoted(thought, turn):
+    return "quote not in the excerpts"
+  return "wrong decision" if defers(answer) != (context["label"] == "defer") else ""
+
+
 def checked(context: Row, cache: Path, writer: str = WRITER) -> tuple[str, str, str]:
   """(verdict, thought, answer): 'kept', or why the trace was dropped. Another writer than
   the default keeps its traces in its own folder."""
@@ -299,13 +328,9 @@ def checked(context: Row, cache: Path, writer: str = WRITER) -> tuple[str, str, 
   if trace is None:
     return f"writer failed ({failure})", "", ""
   thought, answer = str(trace["pensamento"]).strip(), str(trace["resposta"]).strip()
-  turn = cast(Messages, context["messages"])[-1]["content"]
-  if len(thought) > THOUGHT_CAP or len(answer) > CAP:
-    return "too long", thought, answer
-  if unsupported(answer, turn) or unsupported(thought, turn):
-    return "cites what was not shown", thought, answer
-  if defers(answer) != (context["label"] == "defer"):
-    return "wrong decision", thought, answer
+  fault = _fault(context, thought, answer)
+  if fault:
+    return fault, thought, answer
   verdicts = []
   for judge in REVIEWERS:
     try:

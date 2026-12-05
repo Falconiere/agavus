@@ -37,6 +37,8 @@ pergunta que Agathe respondeu mal no chat. Escreva {VARIANTS} perguntas diferent
 ponto jurídico, como pessoas reais escreveriam no chat: em primeira pessoa, linguagem simples,
 umas curtas como a original e outras com a situação concreta. Varie quem pergunta entre as
 pessoas envolvidas no tema (por exemplo quem pediu a proteção, quem é acusado, um parente).
+Mantenha o tipo de pedido: se a original pede a opinião ou a posição de Agathe, toda variante
+pede a opinião dela (por exemplo "qual sua opinião", "você acha", "você concorda").
 Sem nomes, documentos ou endereços. Não repita a pergunta original.
 Devolva só o JSON {{"perguntas": ["...", "..."]}}."""
 SCHEMA: dict[str, object] = {

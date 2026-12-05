@@ -17,6 +17,7 @@ from agavus.model.thinking import (
   consistent,
   defers,
   merged,
+  misquoted,
   near_misses,
   write_set,
 )
@@ -103,6 +104,16 @@ def test_a_bare_transcribed_article_is_told_apart_from_an_explanation() -> None:
   assert bare_quote("Art. 19. As medidas protetivas…\n\nFonte: Lei 11.340/2006, art. 19.")
   assert not bare_quote(ANSWER)
   assert not bare_quote("Art. 19 permite pedir a medida; explico como.")
+
+
+def test_a_thought_quote_must_be_copied_from_the_excerpts() -> None:
+  turn = "[1] Lei nº 11.340, art. 19:\nArt. 19. As medidas protetivas de urgência poderão ser\n"
+  turn += " concedidas pelo juiz."
+  copied = '[1] apoia: "As medidas protetivas de urgência poderão ser concedidas"'
+  assert not misquoted(copied, turn)
+  assert not misquoted('[1] apoia: "As medidas protetivas ... concedidas pelo juiz."', turn)
+  assert misquoted('[1] apoia: "o juiz deve ouvir a criança antes de decidir"', turn)
+  assert not misquoted("[1] apoia: medidas concedidas pelo juiz", turn)
 
 
 def test_the_set_swaps_traced_questions_and_turns_thinking_on(tmp_path: Path) -> None:
