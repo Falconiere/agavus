@@ -17,6 +17,7 @@ from time import perf_counter
 from agavus.model.law_search import Hit
 from agavus.model.repair import unsupported
 from agavus.model.sft_context import CONTEXT_CHARS, with_context
+from agavus.model.thinking import bare_quote
 from agavus.server.research import Steps, completions
 
 # The owner's purpose: a firm advocate for whoever is asking, including people facing false
@@ -178,10 +179,22 @@ def _streamed(
     yield from deltas(stream, usage)
 
 
+QUESTION_BACK = 240  # characters: a reply this short ending in '?' asks instead of answering
+
+
 def faults(text: str, turn: str) -> list[str]:
-  """Why an answer must be written again: empty, or citing a part of an article the excerpts in
-  `turn` do not show (`repair.unsupported`, the check that screened v2.5 and v2.6's data)."""
-  return unsupported(text, turn) if text.strip() else ["resposta vazia"]
+  """Why an answer must be written again: empty; only a question back ('Você quer saber…?', 3
+  of 8 canary answers of v2.6 with thinking on); only the transcribed article ('Art. 2º …
+  Fonte: …'); or citing a part of an article the excerpts in `turn` do not show
+  (`repair.unsupported`, the check that screened v2.5 and v2.6's data)."""
+  answer = text.strip()
+  if not answer:
+    return ["resposta vazia"]
+  if len(answer) <= QUESTION_BACK and answer.endswith("?"):
+    return ["perguntou em vez de responder"]
+  if bare_quote(answer):
+    return ["só transcreveu o artigo"]
+  return [f"citou trecho não mostrado: {cited}" for cited in unsupported(text, turn)]
 
 
 def _researched(gemma: Gemma, turns: Turns) -> Generator[bytes, None, list[Hit]]:
@@ -256,9 +269,7 @@ def answer(gemma: Gemma, turns: Sequence[tuple[str, str]]) -> Iterator[bytes]:
     found_faults = faults(sent, messages[-1]["content"])
     if not found_faults or attempt == ATTEMPTS:
       break
-    yield line(
-      {"retry": "Refazendo: citou trecho não mostrado (" + ", ".join(found_faults[:3]) + ")"}
-    )
+    yield line({"retry": "Refazendo: " + "; ".join(found_faults[:3])})
   metrics = {
     "seconds": perf_counter() - began,
     "characters": len(sent),

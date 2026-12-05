@@ -151,6 +151,10 @@ def test_an_answer_citing_what_was_not_shown_is_written_again() -> None:
   assert kinds == ["text", "retry", "text", "metrics"]
   assert events[2]["text"] == right and events[-1]["metrics"]["attempts"] == len((wrong, right))
   assert faults(right, TURN_SHOWN) == [] and faults("  ", TURN_SHOWN) == ["resposta vazia"]
+  asked_back = "Você quer saber sobre a revogação da medida ou da prisão preventiva?"
+  assert faults(asked_back, TURN_SHOWN) == ["perguntou em vez de responder"]
+  quoted = "Art. 19. As medidas protetivas de urgência poderão…\n\nFonte: Lei 11.340, art. 19."
+  assert faults(quoted, TURN_SHOWN) == ["só transcreveu o artigo"]
 
 
 def test_speeds_split_reading_the_prompt_from_writing_the_reply() -> None:
