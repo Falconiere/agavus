@@ -23,6 +23,7 @@ import re
 import sys
 from collections.abc import Sequence
 from concurrent import futures
+from dataclasses import dataclass
 from difflib import SequenceMatcher
 from functools import partial
 from pathlib import Path
@@ -38,7 +39,7 @@ from agavus.model.law_search import Hit
 from agavus.model.preference import CAP
 from agavus.model.repair import approved as repair_approved
 from agavus.model.repair import unsupported
-from agavus.model.sft_context import question_of, with_context
+from agavus.model.sft_context import cited, question_of, with_context
 from agavus.model.sft_rules import article_number
 from agavus.model.thinking import (
   EXCERPT,
@@ -160,15 +161,30 @@ def firm(verdicts: Sequence[Row]) -> bool:
   )
 
 
-def written(hit: Hit, cache: Path, others: Sequence[str]) -> tuple[str, Row]:
-  """(verdict, row): 'kept' with the training row, or why the article gave none."""
-  key = re.sub(r"\W+", "-", f"{hit.name} {hit.number}").strip("-")
-  payload = json.dumps({"artigo": f"{hit.name}, art. {hit.number}", "texto": hit.text})
+@dataclass(frozen=True)
+class Prompts:
+  """What a grounded stage asks: the teacher's prompt, the reviewers' rubric and the name the
+  shown text goes by in the teacher's payload ('artigo', or 'fonte' for a study)."""
+
+  teacher: str
+  rubric: str
+  field: str
+
+
+ARTICLE = Prompts(TEACHER, RUBRIC, "artigo")
+
+
+def written(
+  hit: Hit, cache: Path, others: Sequence[str], prompts: Prompts = ARTICLE
+) -> tuple[str, Row]:
+  """(verdict, row): 'kept' with the training row, or why the shown text gave none."""
+  key = re.sub(r"\W+", "-", f"{hit.name} {hit.number}").strip("-")[:120]
+  payload = json.dumps({prompts.field: cited(hit), "texto": hit.text})
   writer = openrouter.MODELS[WRITER]
   try:
     reply = cached(
-      cache / "answers" / f"{key}-{salt(TEACHER, hit.text)}.json",
-      partial(openrouter.ask, writer, TEACHER, payload, QA_SCHEMA, WRITER_EFFORT),
+      cache / "answers" / f"{key}-{salt(prompts.teacher, hit.text)}.json",
+      partial(openrouter.ask, writer, prompts.teacher, payload, QA_SCHEMA, WRITER_EFFORT),
     )
   except (openrouter.Failure, ValueError, KeyError) as error:
     return f"writer failed ({type(error).__name__})", {}
@@ -185,8 +201,8 @@ def written(hit: Hit, cache: Path, others: Sequence[str]) -> tuple[str, Row]:
     try:
       verdicts.append(
         cached(
-          cache / "reviews" / judge / f"{key}-{salt(RUBRIC, turn, answer)}.json",
-          partial(openrouter.ask, openrouter.MODELS[judge], RUBRIC, review, RUBRIC_SCHEMA),
+          cache / "reviews" / judge / f"{key}-{salt(prompts.rubric, turn, answer)}.json",
+          partial(openrouter.ask, openrouter.MODELS[judge], prompts.rubric, review, RUBRIC_SCHEMA),
         )
       )
     except (openrouter.Failure, ValueError, KeyError, RuntimeError):
@@ -197,17 +213,22 @@ def written(hit: Hit, cache: Path, others: Sequence[str]) -> tuple[str, Row]:
   return "kept", {"messages": messages}
 
 
-def main() -> int:
-  data = load_settings().data_dir
-  cache, found, others = data / TARGET, articles(data), held_out(data)
-  print(f"{len(found)} articles in force; {len(others)} test questions held out")
+def stage(found: Sequence[Hit], cache: Path, others: Sequence[str], prompts: Prompts) -> int:
+  """Write, check and review a row for every shown text; save the kept ones at `cache`."""
   with futures.ThreadPoolExecutor(WORKERS) as pool:
-    results = list(pool.map(lambda hit: written(hit, cache, others), found))
+    results = list(pool.map(lambda hit: written(hit, cache, others, prompts), found))
   counts = collections.Counter(verdict for verdict, _ in results)
   rows = [row for verdict, row in results if verdict == "kept"]
   save(cache, rows=rows, counts=counts)
   print(openrouter.spent())
   return int(not rows)
+
+
+def main() -> int:
+  data = load_settings().data_dir
+  found, others = articles(data), held_out(data)
+  print(f"{len(found)} articles in force; {len(others)} test questions held out")
+  return stage(found, data / TARGET, others, ARTICLE)
 
 
 if __name__ == "__main__":

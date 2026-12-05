@@ -24,6 +24,7 @@ from agavus.model.checkpoint import load_checkpoint
 from agavus.model.law_search import SEARCH_FILE
 from agavus.model.lora import load_base
 from agavus.model.named_search import panel_search
+from agavus.model.psychology import psychology_search
 from agavus.model.report import THREADS
 from agavus.model.sft_context import CONTEXT_CHARS
 from agavus.model.tokenizer import TOKENIZER_FILE
@@ -90,7 +91,9 @@ def _gemma(options: argparse.Namespace, data_dir: Path) -> Gemma:
   if options.gemma_context > CONTEXT:  # room for whole articles: they are no longer cut at 1,200
     search.budget, search.full = LONG_BUDGET, LONG_EXCERPT
   web = official_web(load_settings().exa_api_key)
-  tools = Tools(search.by_meaning, search.fetch, search.precedents, web)
+  tools = Tools(
+    search.by_meaning, search.fetch, search.precedents, web, psychology_search(data_dir)
+  )
   url, name = options.gemma_research, options.gemma_research_model
   researcher = partial(research, url, name, tools) if url else None
   return Gemma(

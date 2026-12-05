@@ -29,7 +29,8 @@ WEB_RESULTS = 4
 SYSTEM = (
   "Você pesquisa para Agathe, assistente de direito de família e da Lei Maria da Penha no "
   "Brasil. Leia a pergunta e use as ferramentas para achar a lei e os precedentes que a "
-  "respondem: artigos por tema, um artigo pelo número, súmulas e decisões, sites oficiais. "
+  "respondem: artigos por tema, um artigo pelo número, súmulas e decisões, sites oficiais e, "
+  "quando a pergunta toca o bem-estar de uma criança, estudos de psicologia. "
   "Nas buscas escreva só o tema jurídico, nunca nomes, documentos ou fatos pessoais. Quando "
   "tiver o bastante, pare sem responder."
 )
@@ -46,6 +47,7 @@ class Tools:
   article: Callable[[str, str], Hit | None]
   precedents: Find
   web: Find
+  psychology: Find = lambda _: []  # graded child-psychology studies, newest first
 
 
 def _tool(name: str, about: str, **fields: str) -> dict[str, object]:
@@ -68,12 +70,18 @@ SPECS = [
   ),
   _tool("search_precedents", "Súmulas e decisões do STF e do STJ sobre um tema.", query=SUBJECT),
   _tool("web_search", "Páginas oficiais (Planalto, tribunais, Defensorias).", query=SUBJECT),
+  _tool(
+    "search_psychology",
+    "Estudos de psicologia sobre crianças na separação dos pais e alienação parental.",
+    query=SUBJECT,
+  ),
 ]
 NOTES = {
   "search_law": "Buscando na lei",
   "get_article": "Lendo o artigo",
   "search_precedents": "Buscando precedentes",
   "web_search": "Pesquisando em sites oficiais",
+  "search_psychology": "Buscando estudos de psicologia",
 }
 
 
@@ -113,7 +121,12 @@ def run(tools: Tools, name: str, arguments: dict[str, str]) -> list[Hit]:
     return [found] if found is not None else []
   if not query or contains_personal_data(query):
     return []
-  chosen = {"search_law": tools.law, "search_precedents": tools.precedents, "web_search": tools.web}
+  chosen = {
+    "search_law": tools.law,
+    "search_precedents": tools.precedents,
+    "web_search": tools.web,
+    "search_psychology": tools.psychology,
+  }
   return list(chosen[name](query)) if name in chosen else []
 
 

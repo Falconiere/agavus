@@ -15,7 +15,7 @@ answer like every other v2.7 row, and `thinking set` adds the kept ones.
 
 import json
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
@@ -101,15 +101,17 @@ def write_contexts(data: Path) -> int:
   return 0
 
 
-STEPS = {"questions": write_questions, "contexts": write_contexts}
+def dispatch(steps: Mapping[str, Callable[[Path], int]], argv: Sequence[str], usage: str) -> int:
+  """Run the one named step on the data dir, or print `usage` (lab modules' small CLIs)."""
+  step = steps.get(argv[0]) if len(argv) == 1 else None
+  if step is None:
+    print(usage)
+    return 2
+  return step(load_settings().data_dir)
 
 
 def main(argv: Sequence[str] = sys.argv[1:]) -> int:
-  step = STEPS.get(argv[0]) if len(argv) == 1 else None
-  if step is None:
-    print(__doc__)
-    return 2
-  return step(load_settings().data_dir)
+  return dispatch({"questions": write_questions, "contexts": write_contexts}, argv, __doc__ or "")
 
 
 if __name__ == "__main__":
