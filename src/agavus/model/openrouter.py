@@ -28,6 +28,8 @@ MODELS = {
   "Flash": "deepseek/deepseek-v4.1-flash",
   "Gemma31": "google/gemma-4-31b-it",
   "Qwen27": "qwen/qwen3.8-27b",
+  # The Grok CLI runs on Cursor-managed inference, which refuses a JSON schema (2026-12-04).
+  "GrokAPI": "x-ai/grok-4.7",
 }
 # Tried in order when a model errors or is down (OpenRouter's `models` list), in the same call.
 # The Auto Router was measured and not adopted (2026-12-03): it turned reasoning on (14.7 s a
@@ -36,7 +38,9 @@ BACKUPS = {
   MODELS["Flash"]: (MODELS["Gemma31"],),
   MODELS["Gemma31"]: (MODELS["Flash"],),
   MODELS["Qwen27"]: (MODELS["Flash"],),
+  MODELS["GrokAPI"]: (MODELS["Gemma31"],),
 }
+REASONING_ONLY = {MODELS["GrokAPI"]}  # 400 "Reasoning is mandatory" with effort none (2026-12-04)
 CHINA = ("deepseek", "baidu", "alibaba", "siliconflow")  # provider slugs hosted in China
 TIMEOUT = 45.0
 RETRIES = 1  # only for 429/5xx/connection errors, after `Retry-After`; never for slowness
@@ -131,6 +135,8 @@ def ask(
   chosen: str, system: str, payload: str, schema: dict[str, object], effort: str = EFFORT
 ) -> tuple[str, str]:
   """One reply from an OpenRouter model: (model@provider, raw JSON text)."""
+  if chosen in REASONING_ONLY and effort == "none":
+    effort = "low"  # these endpoints refuse a call with reasoning off
   began = time.monotonic()
   response = client().chat.completions.create(
     model=chosen,

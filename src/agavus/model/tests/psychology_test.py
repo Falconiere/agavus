@@ -90,7 +90,7 @@ def _cache_reply(cache: Path, prompts: Prompts, shown: Hit, reply: dict[str, obj
 
 def test_a_choice_item_marks_the_letter_and_is_kept_only_when_well_formed(tmp_path: Path) -> None:
   shown = _study()
-  prompts = replace(PSYCHOLOGY, teacher=CHOICE, writer="Grok", schema=CHOICE_SCHEMA)
+  prompts = replace(PSYCHOLOGY, teacher=CHOICE, writer="Muse", schema=CHOICE_SCHEMA)
   options = ["É um diagnóstico.", "Mais conflito, mais sofrimento.", "Culpa da criança.", "x", "y"]
   reply = {
     "util": True,

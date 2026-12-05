@@ -67,6 +67,9 @@ SHOWN = 4  # psychology excerpts the chat's research tool returns, newest first
 _END = re.compile(r"^#*\s*(refer[eê]ncias|references|bibliografia|bibliography)\b", re.I | re.M)
 _IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
 _LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+# Laws live in the statute store; bill dockets, news, press releases and unverified mirror copies
+# (the CNDH resolution, 2026-12-04) are not studies.
+NOT_STUDY = re.compile(r"legisla|bill|news|press release|mirror", re.I)
 _YEAR = re.compile(r"\((\d{4})\)")
 LANGUAGES = {"en": "inglês", "es": "espanhol", "fr": "francês", "it": "italiano", "de": "alemão"}
 type Row = dict[str, object]
@@ -138,7 +141,7 @@ CHOICE_SCHEMA = schema_of(
 )
 # The owner asked Qwen, Codex, Muse and Grok to write and Claude to review (2026-12-04); no
 # writer reviews its own rows.
-WRITERS = ("Qwen", "Codex", "Muse", "Grok")
+WRITERS = ("Qwen", "Codex", "Muse", "GrokAPI")
 JUDGES = ("Claude", "Gemma31", "Flash")
 LETTERS = "ABCDE"
 CLI_WORKERS = 8  # the subscription CLIs take one call each at a time without stalling
@@ -187,7 +190,13 @@ def sources(data: Path) -> list[Source]:
     )
     for r in rows
   ]
-  kept = [s for s in found if s.grade in {"A", "B"} and (data / RAW / f"{s.slug}.md").is_file()]
+  kept = [
+    s
+    for s in found
+    if s.grade in {"A", "B"}
+    and not NOT_STUDY.search(s.kind)
+    and (data / RAW / f"{s.slug}.md").is_file()
+  ]
   return sorted(kept, key=lambda s: -s.year)
 
 
