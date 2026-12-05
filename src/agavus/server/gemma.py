@@ -272,6 +272,7 @@ def answer(gemma: Gemma, turns: Sequence[tuple[str, str]]) -> Iterator[bytes]:
   began = perf_counter()
   model = chosen(gemma, turns)
   researched = yield from _researched(gemma, turns)
+  research_seconds = perf_counter() - began
   reply = reply_tokens(gemma)
   limits = Limits(gemma.context, reply, gemma.excerpt)
   hits = first(researched, gemma.hits)
@@ -313,6 +314,7 @@ def answer(gemma: Gemma, turns: Sequence[tuple[str, str]]) -> Iterator[bytes]:
     "model": model,
     "attempts": attempt,
     "researched": len(researched),
+    "research_seconds": research_seconds,
     **speeds(usage, asked, opened, perf_counter()),
   }
   sources = [

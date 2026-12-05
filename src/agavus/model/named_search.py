@@ -246,6 +246,9 @@ class NamedSearch:
 
   budget = CHARS  # characters `shown` may fill; DPO prompts use a smaller one
   full = CONTEXT_CHARS  # characters the first FULL excerpts keep; the MacBook chat keeps more
+  # The OpenRouter panel that names articles; off when the chat's own research step (Gemma 4
+  # on the MacBook, server/research.py) names them instead (owner, 2026-12-05: no OpenRouter).
+  panel = True
 
   def __init__(
     self,
@@ -340,7 +343,7 @@ class NamedSearch:
     character budget (`shown`)."""
     meaning = [self.whole(hit) for hit in self._meaning(question)]
     cases = list(self._precedents(question))
-    if not openrouter.has_key():
+    if not self.panel or not openrouter.has_key():
       found = [*self._hits(question), *cases, *meaning]
       return shown(found, [*earlier, ("user", question)], self.budget, self.full)
     text = asked(question, earlier)

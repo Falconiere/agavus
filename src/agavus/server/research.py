@@ -22,7 +22,7 @@ from agavus.corpus.anonymize import contains_personal_data
 from agavus.model.law_search import Hit
 from agavus.model.sft_context import WHOLE, cited
 
-ROUNDS = 3  # tool rounds at most; each takes ~3 s on the MacBook
+ROUNDS = 2  # tool rounds at most; each takes ~3 s on the MacBook plus the searches
 SHOWN_TO_MODEL = 400  # characters of each found excerpt the researcher reads back
 OFFICIAL = ("planalto.gov.br", "jus.br", "def.br", "leg.br", "gov.br")  # law, courts, Defensorias
 WEB_RESULTS = 4

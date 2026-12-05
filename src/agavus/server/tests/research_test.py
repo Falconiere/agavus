@@ -84,7 +84,8 @@ def test_tool_calls_run_until_the_researcher_stops_and_personal_data_stays_home(
   assert notes[1].startswith("Lendo o artigo: Lei 11.340/2006 22 (1)")
   messages = cast(list[dict[str, str]], seen[-1]["messages"])
   tool_turns = [m for m in messages if m["role"] == "tool"]
-  assert len(tool_turns) == CALLS and tool_turns[1]["content"].startswith(f"{LMP}, art. 22:")
+  # The last request carries the first round's results; ROUNDS = 2 ends after the second.
+  assert len(tool_turns) == CALLS // 2 and tool_turns[1]["content"].startswith(f"{LMP}, art. 22:")
 
 
 def test_research_stops_after_the_last_round_or_when_the_server_fails() -> None:

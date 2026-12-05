@@ -36,7 +36,9 @@ from agavus.server.research import Tools, official_web, research
 
 # A window above the GPU's 7,168 tokens (the MacBook) shows longer excerpts: up to 4,000
 # characters each, 24,000 in all (about 7k tokens, ~23 s to read at 300 tokens/s on the MacBook).
-LONG_EXCERPT, LONG_BUDGET = 4_000, 24_000
+# 24,000 characters (about 8k tokens) took ~30 s to read on the MacBook before each answer;
+# the research step adds its own excerpts first (2026-12-05).
+LONG_EXCERPT, LONG_BUDGET = 4_000, 14_000
 
 
 class LocalServer(ThreadingMixIn, WSGIServer):
@@ -96,6 +98,7 @@ def _gemma(options: argparse.Namespace, data_dir: Path) -> Gemma:
   )
   url, name = options.gemma_research, options.gemma_research_model
   researcher = partial(research, url, name, tools) if url else None
+  search.panel = researcher is None  # the research step names articles locally
   return Gemma(
     options.gemma,
     options.gemma_model,
