@@ -48,7 +48,7 @@ from agavus.model.article_stage import (
 )
 from agavus.model.law_search import Hit
 from agavus.model.sft_context import WHOLE, with_context
-from agavus.model.thinking import EXCERPT, cached, salt
+from agavus.model.thinking import CLI_WORKERS, EXCERPT, cached, salt
 from agavus.model.topics import dispatch
 from agavus.model.writers import FAILURES, REVIEWERS, asker
 from agavus.retrieve import research
@@ -152,7 +152,6 @@ WRITERS = ("Qwen", "Sonnet")
 JUDGES = REVIEWERS
 TRANSLATOR = "Qwen"  # passages are translated by a CLI too; cached translations stay valid
 LETTERS = "ABCDE"
-CLI_WORKERS = 8  # the subscription CLIs take one call each at a time without stalling
 PSYCHOLOGY = Prompts(TEACHER, RUBRIC, "fonte", reviewers=JUDGES)
 
 

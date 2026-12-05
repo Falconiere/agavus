@@ -48,6 +48,7 @@ THOUGHT_CAP = 1_800  # characters, about 300 words: short thoughts suit a 12B st
 WRITER_EFFORT = "low"  # when an OpenRouter model writes; the CLIs (writers.py) take none
 GOOD = 4  # correctness and firmness every reviewer must give an answer
 WORKERS = 24  # OpenRouter calls in flight: each trace waits ~20 s on the writer
+CLI_WORKERS = 8  # subscription CLI calls in flight: more hit their rate limits
 THINKING = {"enable_thinking": True}
 PAIR = 2  # a question and its answer
 DEFERS = re.compile(r"não (?:trazem|traz|contêm|contém|respondem|responde|bastam|tratam)", re.I)
@@ -324,7 +325,8 @@ def write_traces(data: Path) -> int:
   every = [cast(Row, json.loads(line)) for line in _lines(cache / "contexts.jsonl")]
   contexts = [context for context in every if consistent(context)]
   print(f"{len(every) - len(contexts)} contexts dropped: excerpts contradict the label")
-  with futures.ThreadPoolExecutor(WORKERS) as pool:
+  workers = WORKERS if WRITER in openrouter.MODELS else CLI_WORKERS
+  with futures.ThreadPoolExecutor(workers) as pool:
     results = list(pool.map(lambda context: checked(context, cache), contexts))
   kept = []
   for context, (verdict, thought, answer) in zip(contexts, results, strict=True):

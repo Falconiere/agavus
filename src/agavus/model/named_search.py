@@ -278,6 +278,8 @@ class NamedSearch:
     path = self._cache / f"{key}.json" if self._cache else None
     if path and path.is_file():
       return [[(a, b) for a, b in named] for named in json.loads(path.read_text())]
+    if not openrouter.has_key():  # cache only: lab builds reuse the panel's answers for free
+      return [[] for _ in PANEL]
     with ThreadPoolExecutor(len(PANEL)) as threads:
       answers = list(threads.map(lambda model: self._ask(model, system, question), PANEL))
     if path and any(answers):
@@ -343,7 +345,7 @@ class NamedSearch:
     character budget (`shown`)."""
     meaning = [self.whole(hit) for hit in self._meaning(question)]
     cases = list(self._precedents(question))
-    if not self.panel or not openrouter.has_key():
+    if not self.panel or not (openrouter.has_key() or self._cache):
       found = [*self._hits(question), *cases, *meaning]
       return shown(found, [*earlier, ("user", question)], self.budget, self.full)
     text = asked(question, earlier)
