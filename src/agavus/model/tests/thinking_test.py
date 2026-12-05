@@ -116,10 +116,13 @@ def test_the_set_swaps_traced_questions_and_turns_thinking_on(tmp_path: Path) ->
   thought = {"role": "assistant", "content": ANSWER, "reasoning": "Questão: contato indireto."}
   trace = {"id": key, "label": "answer", "messages": [{"role": "user", "content": TURN}, thought]}
   (tmp_path / TARGET).mkdir(parents=True)
-  (tmp_path / TARGET / "traces.jsonl").write_text(json.dumps(trace, ensure_ascii=False) + "\n")
+  topic = {**trace, "id": "topic-revogar-0"}  # an owner topic: no v2.3 row, added at the end
+  traced_lines = [json.dumps(t, ensure_ascii=False) + "\n" for t in (trace, topic)]
+  (tmp_path / TARGET / "traces.jsonl").write_text("".join(traced_lines))
   assert write_set(tmp_path) == 0
   written = [
     json.loads(line) for line in (tmp_path / TARGET / "train.jsonl").read_text().splitlines()
   ]
   assert written[0] == {"messages": trace["messages"], "chat_template_kwargs": THINKING}
-  assert written[1:] == [plain]  # the untraced bare quote is dropped
+  assert written[1] == plain and len(written) == len(traced_lines) + 1  # bare quote dropped
+  assert written[-1] == written[0]

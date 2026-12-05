@@ -350,7 +350,8 @@ def write_traces(data: Path) -> int:
 
 
 def write_set(data: Path) -> int:
-  """v2.3's rows, each question with a kept trace replaced by it (thinking on)."""
+  """v2.3's rows, each question with a kept trace replaced by it (thinking on), then the kept
+  traces of the owner's topics (`agavus.model.topics`), which have no v2.3 row."""
   traces = {str(row["id"]): row for row in map(json.loads, _lines(data / TARGET / "traces.jsonl"))}
   rows: list[dict[str, object]] = []
   counts = collections.Counter[str]()
@@ -367,6 +368,10 @@ def write_set(data: Path) -> int:
     else:
       rows.append({"messages": trace["messages"], "chat_template_kwargs": THINKING})
       counts[f"thinking, {trace['label']}"] += 1
+  for key, trace in traces.items():
+    if key.startswith("topic-"):
+      rows.append({"messages": trace["messages"], "chat_template_kwargs": THINKING})
+      counts["thinking, owner topic"] += 1
   save(data / TARGET, rows=rows, counts=counts)
   return int(not counts)
 
