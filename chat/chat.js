@@ -122,6 +122,10 @@ function render() {
   $("#rate").textContent = metrics?.seconds
     ? format.format(metrics.characters / metrics.seconds) : "—";
   $("#context").textContent = metrics ? metrics.used + " de " + metrics.capacity : "—";
+  // Agathe's server reports tokens and speeds; the other answerers do not.
+  const tokens = (count, rate) => count ? format.format(count) + " · " + format.format(rate) + "/s" : "—";
+  $("#input-rate").textContent = tokens(metrics?.input_tokens, metrics?.input_per_second);
+  $("#output-rate").textContent = tokens(metrics?.output_tokens, metrics?.output_per_second);
   transcript.scrollTop = transcript.scrollHeight;
   controls();
 }

@@ -208,6 +208,18 @@ def first(found: Sequence[Hit], hits: Hits) -> Hits:
   return merged if found else hits
 
 
+def speeds(usage: dict[str, int], asked: float, first: float, done: float) -> dict[str, float]:
+  """The last attempt's tokens and speeds: the prompt read until the first piece arrived, the
+  reply (thought included) written from then on."""
+  read, written = usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0)
+  return {
+    "input_tokens": read,
+    "output_tokens": written,
+    "input_per_second": read / (first - asked) if first > asked else 0.0,
+    "output_per_second": written / (done - first) if done > first else 0.0,
+  }
+
+
 def answer(gemma: Gemma, turns: Sequence[tuple[str, str]]) -> Iterator[bytes]:
   """Stream Agathe's reply to the last user turn, then metrics and the excerpts shown.
 
@@ -230,10 +242,12 @@ def answer(gemma: Gemma, turns: Sequence[tuple[str, str]]) -> Iterator[bytes]:
     "chat_template_kwargs": {"enable_thinking": gemma.thinking},
   }
   sent, usage, attempt = "", dict[str, int](), 0
+  asked = opened = perf_counter()
   for attempt in range(1, ATTEMPTS + 1):
-    sent = ""
+    sent, asked, opened = "", perf_counter(), 0.0
     try:
       for kind, piece in _streamed(gemma.url, body, usage):
+        opened = opened or perf_counter()
         sent += piece if kind == "text" else ""
         yield line({kind: piece})
     except (OSError, ValueError):
@@ -254,6 +268,7 @@ def answer(gemma: Gemma, turns: Sequence[tuple[str, str]]) -> Iterator[bytes]:
     "model": model,
     "attempts": attempt,
     "researched": len(researched),
+    **speeds(usage, asked, opened, perf_counter()),
   }
   sources = [{"name": h.name, "number": h.number, "origin_ref": h.origin_ref} for h in found]
   yield line({"metrics": metrics, "sources": sources})

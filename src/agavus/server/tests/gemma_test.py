@@ -18,6 +18,7 @@ from agavus.server.gemma import (
   faults,
   reply_tokens,
   request,
+  speeds,
   tokens,
 )
 from agavus.server.tests.local import local_server, streamed
@@ -150,3 +151,15 @@ def test_an_answer_citing_what_was_not_shown_is_written_again() -> None:
   assert kinds == ["text", "retry", "text", "metrics"]
   assert events[2]["text"] == right and events[-1]["metrics"]["attempts"] == len((wrong, right))
   assert faults(right, TURN_SHOWN) == [] and faults("  ", TURN_SHOWN) == ["resposta vazia"]
+
+
+def test_speeds_split_reading_the_prompt_from_writing_the_reply() -> None:
+  usage = {"prompt_tokens": 5000, "completion_tokens": 300}
+  measured = speeds(usage, asked=10.0, first=12.0, done=22.0)
+  assert measured == {
+    "input_tokens": 5000,
+    "output_tokens": 300,
+    "input_per_second": 2500.0,
+    "output_per_second": 30.0,
+  }
+  assert speeds({}, 1.0, 0.0, 2.0)["input_per_second"] == 0.0  # no piece ever arrived
