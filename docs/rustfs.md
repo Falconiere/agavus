@@ -109,7 +109,7 @@ Restore to a new file in a private directory. Run a SQLite integrity check befor
 ```sh
 recovery=$(mktemp -d)
 ops/rustfs/run sqlite-restore "$recovery/agathe.db"
-sqlite3 -readonly "$recovery/agathe.db" 'PRAGMA quick_check;'
+sqlite3 -readonly "file:$recovery/agathe.db?immutable=1" 'PRAGMA quick_check;'
 ```
 
 For Lance, open `s3://<bucket>/live/lancedb/<table>.lance` with the private endpoint and
