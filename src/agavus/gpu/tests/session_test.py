@@ -49,7 +49,7 @@ def test_flags_choose_steps_over_epochs() -> None:
 
 def test_continuing_gets_its_own_run_and_starts_from_the_adapter() -> None:
   plan = Plan(data=Path("d"), continue_from="agathe-sft-03c1ee7d-e1", learning_rate=5e-5)
-  assert plan.run_name("0" * 64) == "agathe-sft-03c1ee7d-e1-plus-e1"
+  assert plan.run_name("0" * 64) == "agathe-sft-03c1ee7d-e1-plus-00000000-e1"
   start = "/workspace/local/agathe/runs/agathe-sft-03c1ee7d-e1/adapter"
   assert plan.flags() == f"--epochs 1 --lr 5e-05 --init-adapter {start}"
   assert "fluency-runs/agathe-sft-03c1ee7d-e1/adapter" in remote.restore_adapter(plan.continue_from)

@@ -82,7 +82,7 @@ class Plan:
     if self.method == "dpo":
       return f"{self.continue_from}-dpo-{data_sha[:8]}-{length}"
     if self.continue_from:
-      return f"{self.continue_from}-plus-{length}"
+      return f"{self.continue_from}-plus-{data_sha[:8]}-{length}"
     return f"agathe-sft-{data_sha[:8]}-{length}"
 
   def flags(self) -> str:
