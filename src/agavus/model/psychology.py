@@ -31,7 +31,7 @@ from functools import partial
 from pathlib import Path
 from typing import cast
 
-from agavus.corpus.anonymize import strip_personal_data
+from agavus.corpus.anonymize import contains_personal_data, strip_personal_data
 from agavus.model import openrouter
 from agavus.model.article_stage import (
   FAILURES,
@@ -64,7 +64,13 @@ RECENT = 2020
 PER_SOURCE = {True: 8, False: 2}  # training rows from a recent source / an older one
 APA_TWO_AUTHORS = 3  # commas in 'Saini, M., Bala, N.': a second author follows the first
 SHOWN = 4  # psychology excerpts the chat's research tool returns, newest first
-_END = re.compile(r"^#*\s*(refer[eê]ncias|references|bibliografia|bibliography)\b", re.I | re.M)
+# The reference list's heading alone on its line: a title such as "Referências Técnicas" (CFP
+# 2019) is not one, and cutting there left the whole document empty (2026-12-05).
+_END = re.compile(
+  r"^#*\s*\**(refer[eê]ncias( bibliogr[aá]ficas)?|references|bibliografia|bibliography)"
+  r"\**\s*:?\s*$",
+  re.I | re.M,
+)
 _IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
 _LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 # Laws live in the statute store; bill dockets, news, press releases and unverified mirror copies
@@ -190,9 +196,11 @@ def sources(data: Path) -> list[Source]:
     )
     for r in rows
   ]
+  # A study saved twice (one slug twice, or two slugs for one title) keeps its first entry.
+  unique = {re.sub(r"\W+", " ", s.title.lower()).strip(): s for s in reversed(found)}
   kept = [
     s
-    for s in found
+    for s in unique.values()
     if s.grade in {"A", "B"}
     and not NOT_STUDY.search(s.kind)
     and (data / RAW / f"{s.slug}.md").is_file()
@@ -261,8 +269,15 @@ def write_passages(data: Path) -> int:
 
 
 def _passages(data: Path) -> list[Row]:
-  lines = (data / PASSAGES).read_text(encoding="utf-8").splitlines()
-  return [cast(Row, json.loads(line)) for line in lines]
+  """The translated passages, contact details a translation brought back blanked; a passage
+  that still fails the privacy scan (CPF, e-mail, phone) is left out of the store and training."""
+  with (data / PASSAGES).open(encoding="utf-8") as handle:
+    rows = [cast(Row, json.loads(line)) for line in handle if line.strip()]
+  cleaned = [{**r, "text": strip_personal_data(str(r["text"]))} for r in rows]
+  kept = [r for r in cleaned if not contains_personal_data(str(r["text"]))]
+  if len(kept) < len(rows):
+    print(f"{len(rows) - len(kept)} passages left out by the privacy scan")
+  return kept
 
 
 def hit(row: Row) -> Hit:

@@ -42,10 +42,29 @@ function controls() {
   for (const button of document.querySelectorAll("nav button")) button.disabled = busy;
 }
 
+// Agathe marks which excerpts her answer cites; the rest of the search folds below them.
 function showSources(article, sources) {
   if (!sources?.length) return;
-  const title = document.createElement("p");
-  title.textContent = "Fontes consultadas";
+  const cited = sources.filter((source) => source.cited !== false);
+  const others = sources.filter((source) => source.cited === false);
+  const box = document.createElement("aside");
+  box.className = "sources";
+  if (cited.length) {
+    const title = document.createElement("p");
+    title.textContent = "Fontes citadas";
+    box.append(title, sourceList(cited));
+  }
+  if (others.length) {
+    const more = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = `Outros trechos consultados (${others.length})`;
+    more.append(summary, sourceList(others));
+    box.append(more);
+  }
+  article.append(box);
+}
+
+function sourceList(sources) {
   const list = document.createElement("ul");
   list.append(...sources.map(({ name, number, origin_ref: ref, label, url, page }) => {
     const item = document.createElement("li");
@@ -63,10 +82,7 @@ function showSources(article, sources) {
     }
     return item;
   }));
-  const box = document.createElement("aside");
-  box.className = "sources";
-  box.append(title, list);
-  article.append(box);
+  return list;
 }
 
 // Agathe's thought, when she thinks before answering: folded above the answer, open while it streams.

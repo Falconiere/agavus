@@ -8,6 +8,7 @@ NDJSON lines: text pieces, then metrics and the excerpts shown as sources.
 """
 
 import json
+import re
 import urllib.request
 from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
 from dataclasses import dataclass
@@ -16,7 +17,7 @@ from time import perf_counter
 
 from agavus.model.law_search import Hit
 from agavus.model.repair import unsupported
-from agavus.model.sft_context import CONTEXT_CHARS, with_context
+from agavus.model.sft_context import CONTEXT_CHARS, WHOLE, with_context
 from agavus.model.thinking import bare_quote
 from agavus.server.research import Steps, completions
 
@@ -194,7 +195,37 @@ def faults(text: str, turn: str) -> list[str]:
     return ["perguntou em vez de responder"]
   if bare_quote(answer):
     return ["só transcreveu o artigo"]
-  return [f"citou trecho não mostrado: {cited}" for cited in unsupported(text, turn)]
+  # An article the excerpts themselves mention ('nos termos do art. 1.584') is shown by name:
+  # citing it is not inventing it (the v2.6 chat rewrote such answers three times, 2026-12-05).
+  mentioned = turn.lower()
+  wrong = [cited for cited in unsupported(text, turn) if cited.lower() not in mentioned]
+  return [f"citou trecho não mostrado: {cited}" for cited in wrong]
+
+
+def cited_in(answer: str, hits: Sequence[Hit]) -> list[bool]:
+  """Which shown excerpts the answer cites: by its number ('[3]'), its article ('art. 19',
+  'art. 5º') or, for a precedent or a page, its name or a long number in it ('REsp 1775341')."""
+  text = answer.lower()
+  found = []
+  for index, hit in enumerate(hits, 1):
+    number = hit.number.replace("º", "").replace("°", "").lower()
+    article = number not in {"", WHOLE} and re.search(
+      rf"\bart(?:igo)?s?\.?\s*{re.escape(number)}(?:º|°|o)?(?![\d.])", text
+    )
+    named = number == WHOLE and (
+      hit.name.lower() in text or any(n in text for n in re.findall(r"\d{4,}", hit.name))
+    )
+    found.append(f"[{index}]" in text or bool(article) or bool(named))
+  return found
+
+
+def rewrite(messages: Messages, sent: str, found: Sequence[str]) -> Messages:
+  """The next attempt's messages: the failed answer and what to fix, so it is not repeated."""
+  note = (
+    "Reescreva a resposta corrigindo isto: " + "; ".join(found[:3]) + ". Cite só artigos dos "
+    "trechos numerados, explique em vez de transcrever e responda sem devolver a pergunta."
+  )
+  return [*messages, {"role": "assistant", "content": sent}, {"role": "user", "content": note}]
 
 
 def _researched(gemma: Gemma, turns: Turns) -> Generator[bytes, None, list[Hit]]:
@@ -270,6 +301,9 @@ def answer(gemma: Gemma, turns: Sequence[tuple[str, str]]) -> Iterator[bytes]:
     if not found_faults or attempt == ATTEMPTS:
       break
     yield line({"retry": "Refazendo: " + "; ".join(found_faults[:3])})
+    body["messages"] = rewrite(messages, sent, found_faults)
+    if found_faults == ["resposta vazia"]:  # the thought used the turn: answer directly
+      body["chat_template_kwargs"] = {"enable_thinking": False}
   metrics = {
     "seconds": perf_counter() - began,
     "characters": len(sent),
@@ -281,5 +315,8 @@ def answer(gemma: Gemma, turns: Sequence[tuple[str, str]]) -> Iterator[bytes]:
     "researched": len(researched),
     **speeds(usage, asked, opened, perf_counter()),
   }
-  sources = [{"name": h.name, "number": h.number, "origin_ref": h.origin_ref} for h in found]
+  sources = [
+    {"name": h.name, "number": h.number, "origin_ref": h.origin_ref, "cited": cited}
+    for h, cited in zip(found, cited_in(sent, found), strict=True)
+  ]
   yield line({"metrics": metrics, "sources": sources})

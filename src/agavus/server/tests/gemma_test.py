@@ -13,11 +13,13 @@ from agavus.server.gemma import (
   Limits,
   answer,
   chosen,
+  cited_in,
   counter,
   deltas,
   faults,
   reply_tokens,
   request,
+  rewrite,
   speeds,
   tokens,
 )
@@ -167,3 +169,27 @@ def test_speeds_split_reading_the_prompt_from_writing_the_reply() -> None:
     "output_per_second": 30.0,
   }
   assert speeds({}, 1.0, 0.0, 2.0)["input_per_second"] == 0.0  # no piece ever arrived
+
+
+def test_a_rewrite_sees_its_fault_and_cross_referenced_articles_pass() -> None:
+  custody = Hit(
+    "cc, art. 1.634", "Código Civil", "1.634", "Art. 1.634. ... nos termos do art. 1.584;"
+  )
+  turn = with_context("Ele pode mudar com meu filho?", [custody])
+  assert faults("Pelo art. 1.634, nos termos do art. 1.584, os dois decidem.", turn) == []
+  assert faults("Pelo art. 1.583 a guarda é dividida.", turn) == [
+    "citou trecho não mostrado: art. 1.583"
+  ]
+  messages = [{"role": "user", "content": turn}]
+  again = rewrite(messages, "Pelo art. 1.583 a guarda é dividida.", ["citou trecho não mostrado"])
+  assert [m["role"] for m in again] == ["user", "assistant", "user"]
+  assert again[-1]["content"].startswith("Reescreva a resposta corrigindo isto: citou trecho")
+
+
+def test_sources_mark_only_what_the_answer_cites() -> None:
+  ruling = Hit("stj", "STJ, acórdão AgRg no REsp 1775341", "*", "texto")
+  other = Hit("lmp, art. 5", LMP, "5º", "Art. 5º ...")
+  answer = "Pelo art. 19, § 3º, e pelo REsp 1775341, peça a revisão; veja também [3]."
+  assert cited_in(answer, [REVIEW, ruling, other]) == [True, True, True]
+  assert cited_in("Pelo art. 19 peça a revisão.", [REVIEW, ruling, other]) == [True, False, False]
+  assert cited_in("Pelo art. 190 peça.", [REVIEW]) == [False]

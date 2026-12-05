@@ -40,6 +40,8 @@ def test_passages_keep_the_body_and_drop_furniture_and_the_reference_list() -> N
   found = chunks(text, size=120)
   assert found == [f"{WORDS} segundo a revisão feita.", f"{WORDS} em vários países."]
   assert chunks(text)[0].endswith("em vários países.")  # both fit one passage
+  titled = f"# Referências Técnicas para Varas de Família\n\n{WORDS} no trabalho pericial."
+  assert chunks(titled) == [f"{WORDS} no trabalho pericial."]  # a title, not the reference list
 
 
 def test_labels_show_year_type_and_translation() -> None:
