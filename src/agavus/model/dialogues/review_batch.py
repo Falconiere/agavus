@@ -20,7 +20,7 @@ MODELS = {
   "Qwen": "qwen4-max",
   "Grok": "grok-4.7",
   "Muse": "muse-wonder-1.0",
-  "Codex": "gpt-6.2-astra",
+  "Codex": "gpt-6.1-terra",  # 12/12 at 4.6 s against astra's 11/12 at 6.0 s (2026-12-05)
 }
 MAX_SCORE = 5
 # A healthy one-turn call answers in 10-60 s; since 2026-12-03 about one Codex call in three
@@ -119,7 +119,7 @@ def command(
       "--model",
       model,
       "--effort",
-      "high",
+      EFFORT["Claude"],
       "--output-format",
       "json",
       "--json-schema",
@@ -205,7 +205,7 @@ def _codex(executable: str, model: str, prompt: Path) -> list[str]:
     "-m",
     model,
     "-c",
-    'model_reasoning_effort="high"',
+    f'model_reasoning_effort="{EFFORT["Codex"]}"',
     "-c",
     'web_search="disabled"',
     *disabled,
@@ -235,6 +235,8 @@ def _muse(executable: str, model: str, prompt: Path) -> list[str]:
     "--disable-request-user-input",
     "--max-model-steps",
     "1",
+    "--reasoning-effort",
+    EFFORT["Muse"],
     "--output-schema",
     str(prompt.with_name("schema.json")),
     "--prompt-file",
@@ -290,6 +292,12 @@ def envelope(judge: str, raw: str, model: str | None = None) -> tuple[str, str]:
   return model, output if isinstance(output, str) else json.dumps(output)
 
 
+# Reasoning effort per CLI. Writers need little reasoning (Jev 0.85, 2026-12-05). Reviewers at
+# medium judged 12 rows (4 with planted faults) as well as at high, 11 of 12 each, in 15-20%
+# less time (data/lab/eval/effort_ab.py, 2026-12-05; Jev 0.93).
+EFFORT = {"Claude": "medium", "Codex": "medium", "Muse": "low"}
+
+
 def cache_key(rows: list[dict[str, object]], judges: tuple[str, ...]) -> str:
   """Stable cache identity binds screened input, rubric and exact reviewer models."""
   payload = json.dumps(
@@ -324,8 +332,8 @@ def call(
     prompt.write_text(system + "\n" + payload)
     (prompt.with_name("schema.json")).write_text(json.dumps(schema))
     cmd = command(judge, schema, prompt, model=model, system=system)
-    if judge == "Qwen":
-      cmd.append(payload)
+    if judge == "Qwen":  # a prompt opening with "-" would be read as a flag (2026-12-05)
+      cmd.append("\n" + payload if payload.startswith("-") else payload)
     stdin = {"Claude": payload, "Codex": system + "\n" + payload}.get(judge, "")
     for attempt in range(1, CALL_ATTEMPTS + 1):
       try:

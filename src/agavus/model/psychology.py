@@ -34,7 +34,6 @@ from typing import cast
 from agavus.corpus.anonymize import contains_personal_data, strip_personal_data
 from agavus.model import openrouter
 from agavus.model.article_stage import (
-  FAILURES,
   TEXT,
   YES_NO,
   Draft,
@@ -49,8 +48,9 @@ from agavus.model.article_stage import (
 )
 from agavus.model.law_search import Hit
 from agavus.model.sft_context import WHOLE, with_context
-from agavus.model.thinking import EXCERPT, WORKERS, WRITER, cached, salt
+from agavus.model.thinking import EXCERPT, cached, salt
 from agavus.model.topics import dispatch
+from agavus.model.writers import FAILURES, REVIEWERS, asker
 from agavus.retrieve import research
 
 FOLDER = Path("lab/text/psychology")
@@ -145,10 +145,12 @@ CHOICE_SCHEMA = schema_of(
     "esclarecimento": TEXT,
   }
 )
-# The owner asked Qwen, Codex, Muse and Grok to write and Claude to review (2026-12-04); no
-# writer reviews its own rows.
-WRITERS = ("Qwen", "Codex", "Muse", "GrokAPI")
-JUDGES = ("Claude", "Gemma31", "Flash")
+# The owner asked Qwen, Codex, Muse and Grok to write and Claude to review (2026-12-04), then
+# stopped OpenRouter (2026-12-05): Qwen and Sonnet write, Opus and Codex review, so no writer
+# reviews its own rows. The 842 rows of 2026-12-04 stay cached under their writers' folders.
+WRITERS = ("Qwen", "Sonnet")
+JUDGES = REVIEWERS
+TRANSLATOR = "Qwen"  # passages are translated by a CLI too; cached translations stay valid
 LETTERS = "ABCDE"
 CLI_WORKERS = 8  # the subscription CLIs take one call each at a time without stalling
 PSYCHOLOGY = Prompts(TEACHER, RUBRIC, "fonte", reviewers=JUDGES)
@@ -197,7 +199,8 @@ def sources(data: Path) -> list[Source]:
     for r in rows
   ]
   # A study saved twice (one slug twice, or two slugs for one title) keeps its first entry.
-  unique = {re.sub(r"\W+", " ", s.title.lower()).strip(): s for s in reversed(found)}
+  by_slug = {s.slug: s for s in reversed(found)}
+  unique = {re.sub(r"\W+", " ", s.title.lower()).strip(): s for s in by_slug.values()}
   kept = [
     s
     for s in unique.values()
@@ -229,7 +232,7 @@ def _translated(source: Source, number: int, text: str, cache: Path) -> str:
     return text
   reply = cached(
     cache / "translations" / f"{source.slug}-{number}-{salt(TRANSLATE, text)}.json",
-    partial(openrouter.ask, openrouter.MODELS[WRITER], TRANSLATE, text, TRANSLATE_SCHEMA, "none"),
+    asker(TRANSLATOR, TRANSLATE, text, TRANSLATE_SCHEMA),
   )
   return str(reply["traducao"]).strip()
 
@@ -246,7 +249,7 @@ def write_passages(data: Path) -> int:
     source, number, text = job
     try:
       portuguese = _translated(source, number, text, data / FOLDER)
-    except (openrouter.Failure, ValueError, KeyError):
+    except FAILURES:
       return None
     return {
       "slug": source.slug,
@@ -258,7 +261,7 @@ def write_passages(data: Path) -> int:
       "text": portuguese,
     }
 
-  with futures.ThreadPoolExecutor(WORKERS) as pool:
+  with futures.ThreadPoolExecutor(CLI_WORKERS) as pool:  # the translator is a CLI (Qwen)
     rows = [row for row in pool.map(one, jobs) if row is not None]
   body = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
   (data / PASSAGES).write_text(body, encoding="utf-8")

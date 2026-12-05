@@ -25,7 +25,6 @@ import re
 import sys
 from collections.abc import Callable, Sequence
 from concurrent import futures
-from functools import partial
 from pathlib import Path
 from typing import cast
 
@@ -39,14 +38,14 @@ from agavus.model.repair import shown_articles, unsupported
 from agavus.model.sft_context import QUESTION, shown_hits, with_context
 from agavus.model.train_set import TARGET as BEFORE
 from agavus.model.train_set import save
+from agavus.model.writers import FAILURES, REVIEWERS, WRITER, asker
 
 TARGET = Path("lab/sft/v2.7")  # v2.6 (2026-12-04) cut excerpts at 1,200 characters, some fragments
 EXCERPT = 2_500  # characters an excerpt keeps: most articles whole, rows still within 7,168 tokens
 NEAR_MISS = 0.22  # of the questions; only those citing an article can defer: ~15% of the set
 SEED = 6
 THOUGHT_CAP = 1_800  # characters, about 300 words: short thoughts suit a 12B student
-WRITER, WRITER_EFFORT = "Flash", "low"
-REVIEWERS = ("Qwen27", "Gemma31")  # neither is the writer
+WRITER_EFFORT = "low"  # when an OpenRouter model writes; the CLIs (writers.py) take none
 GOOD = 4  # correctness and firmness every reviewer must give an answer
 WORKERS = 24  # OpenRouter calls in flight: each trace waits ~20 s on the writer
 THINKING = {"enable_thinking": True}
@@ -289,17 +288,10 @@ def checked(context: Row, cache: Path) -> tuple[str, str, str]:
     try:
       trace = cached(
         cache / "traces" / f"{key}-{salt(TEACHER)}.json",
-        partial(
-          openrouter.ask,
-          openrouter.MODELS[WRITER],
-          TEACHER,
-          _payload(context),
-          TRACE_SCHEMA,
-          effort,
-        ),
+        asker(WRITER, TEACHER, _payload(context), TRACE_SCHEMA, effort),
       )
       break
-    except (openrouter.Failure, ValueError, KeyError) as error:
+    except FAILURES as error:
       failure = type(error).__name__
   if trace is None:
     return f"writer failed ({failure})", "", ""
@@ -318,10 +310,10 @@ def checked(context: Row, cache: Path) -> tuple[str, str, str]:
       verdicts.append(
         cached(
           cache / "reviews" / judge / f"{key}-{salt(RUBRIC, thought, answer)}.json",
-          partial(openrouter.ask, openrouter.MODELS[judge], RUBRIC, payload, REVIEW_SCHEMA),
+          asker(judge, RUBRIC, payload, REVIEW_SCHEMA),
         )
       )
-    except (openrouter.Failure, ValueError, KeyError, RuntimeError):
+    except FAILURES:
       return "review failed", thought, answer
   return ("kept" if approved(verdicts) else "reviewers found a fault"), thought, answer
 

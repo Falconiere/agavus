@@ -121,4 +121,4 @@ def test_a_choice_item_marks_the_letter_and_is_kept_only_when_well_formed(tmp_pa
 def test_each_passage_gets_both_formats_from_two_different_writers(tmp_path: Path) -> None:
   made = jobs([_study(), _study()], tmp_path, [])
   writers = [cast(Prompts, cast(partial[object], job).args[3]).writer for job in made]
-  assert len(made) == 2 * 2 and writers == ["Qwen", "Codex", "Codex", "Muse"]
+  assert len(made) == 2 * 2 and writers == ["Qwen", "Sonnet", "Sonnet", "Qwen"]

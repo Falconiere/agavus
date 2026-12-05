@@ -28,7 +28,6 @@ from dataclasses import field as default
 from difflib import SequenceMatcher
 from functools import partial
 from pathlib import Path
-from subprocess import SubprocessError
 from typing import cast
 
 from agavus.config.settings import load_settings
@@ -37,7 +36,6 @@ from agavus.corpus.records import TextSource
 from agavus.corpus.storage import CorpusStorage
 from agavus.model import openrouter
 from agavus.model.chat_search import statute_names
-from agavus.model.dialogues.review_batch import call
 from agavus.model.law_search import Hit
 from agavus.model.preference import CAP
 from agavus.model.repair import approved as repair_approved
@@ -48,9 +46,7 @@ from agavus.model.thinking import (
   EXCERPT,
   GOOD,
   REVIEW_SCHEMA,
-  REVIEWERS,
   WORKERS,
-  WRITER,
   WRITER_EFFORT,
   bare_quote,
   cached,
@@ -58,6 +54,7 @@ from agavus.model.thinking import (
   salt,
 )
 from agavus.model.train_set import save
+from agavus.model.writers import FAILURES, REVIEWERS, WRITER, asker
 
 TARGET = Path("lab/sft/v2.7-articles")
 HELD_OUT = (Path("lab/eval/baseline-v1-prompts.jsonl"), Path("lab/eval/owner-canary-prompts.jsonl"))
@@ -184,15 +181,6 @@ class Prompts:
 
 
 ARTICLE = Prompts(TEACHER, RUBRIC, "artigo")
-FAILURES = (openrouter.Failure, ValueError, KeyError, RuntimeError, OSError, SubprocessError)
-
-
-def _asker(judge: str, system: str, payload: str, schema: dict[str, object]) -> Ask:
-  """One cached call's source: OpenRouter (the writer at its low effort) or a CLI."""
-  if judge in openrouter.MODELS:
-    effort = WRITER_EFFORT if judge == WRITER else openrouter.EFFORT
-    return partial(openrouter.ask, openrouter.MODELS[judge], system, payload, schema, effort)
-  return partial(call, judge, system, payload, schema)
 
 
 def key_of(hit: Hit) -> str:
@@ -203,9 +191,11 @@ def key_of(hit: Hit) -> str:
 def drafted(hit: Hit, cache: Path, prompts: Prompts) -> Row:
   """The writer's JSON for one shown text, cached by text and prompt (raises FAILURES)."""
   key = key_of(hit)
-  folder = cache / "answers" / ("" if prompts.writer == WRITER else prompts.writer)
+  # Flash wrote the first stages (2026-12-04) straight under answers/; every other writer has
+  # its own folder, so a cached row is never credited to another model.
+  folder = cache / "answers" / ("" if prompts.writer == "Flash" else prompts.writer)
   payload = json.dumps({prompts.field: cited(hit), "texto": hit.text})
-  ask = _asker(prompts.writer, prompts.teacher, payload, prompts.schema)
+  ask = asker(prompts.writer, prompts.teacher, payload, prompts.schema, WRITER_EFFORT)
   return cached(folder / f"{key}-{salt(prompts.teacher, hit.text)}.json", ask)
 
 
@@ -216,7 +206,7 @@ def reviewed(turn: str, answer: str, cache: Path, prompts: Prompts, name: str) -
   key = f"{name}-{salt(prompts.rubric, turn, answer)}"
   for judge in prompts.reviewers:
     try:
-      ask = _asker(judge, prompts.rubric, review, RUBRIC_SCHEMA)
+      ask = asker(judge, prompts.rubric, review, RUBRIC_SCHEMA)
       verdicts.append(cached(cache / "reviews" / judge / f"{key}.json", ask))
     except FAILURES:
       return "review failed"

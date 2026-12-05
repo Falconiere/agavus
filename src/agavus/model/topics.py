@@ -24,7 +24,8 @@ from agavus.model import openrouter
 from agavus.model.article_stage import close, held_out
 from agavus.model.named_search import lab_search
 from agavus.model.sft_context import with_context
-from agavus.model.thinking import EXCERPT, TARGET, WRITER, WRITER_EFFORT, cached, salt
+from agavus.model.thinking import EXCERPT, TARGET, WRITER_EFFORT, cached, salt
+from agavus.model.writers import WRITER, asker
 
 TOPICS = Path("lab/sft/owner-topics.jsonl")
 QUESTIONS = TARGET / "topic-questions.jsonl"
@@ -59,9 +60,7 @@ def variants(topic: Row, written: Sequence[str], others: Sequence[str]) -> list[
 
 
 def _writer(asked: str) -> Callable[[], tuple[str, str]]:
-  return lambda: openrouter.ask(
-    openrouter.MODELS[WRITER], WRITER_PROMPT, asked, SCHEMA, WRITER_EFFORT
-  )
+  return asker(WRITER, WRITER_PROMPT, asked, SCHEMA, WRITER_EFFORT)
 
 
 def write_questions(data: Path) -> int:
