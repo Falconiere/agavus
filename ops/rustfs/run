@@ -1,0 +1,28 @@
+#!/bin/sh
+# Run on the authoritative store host. Infisical injects secrets only into the child.
+set -eu
+umask 077
+cd "$(dirname "$0")/../.."
+project=00000000-0000-0000-0000-000000000000
+repository=s3:https://storage.example.invalid/agathe/backups/data
+case "${1:-}" in
+  store)
+    set -- env TMPDIR=/tmp uv run --frozen --extra store-sync python scripts/sync_store.py "$project"
+    ;;
+  data)
+    data=$(uv run --frozen python -c 'from agavus.config.settings import load_settings; print(load_settings().data_dir.resolve())')
+    cd "$data"
+    set -- restic -o s3.region=us-east-1 -o s3.bucket-lookup=path -o s3.connections=3 --pack-size 8 \
+      -r "$repository" backup --tag agathe-data --skip-if-unchanged .
+    ;;
+  restic)
+    shift
+    set -- restic -o s3.region=us-east-1 -o s3.bucket-lookup=path -r "$repository" "$@"
+    ;;
+  *)
+    echo "Usage: $0 store | data | restic <arguments>" >&2
+    exit 2
+    ;;
+esac
+exec infisical run --silent --domain https://secrets.example.invalid --projectId "$project" \
+  --env prod -- "$@"

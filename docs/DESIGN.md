@@ -105,6 +105,8 @@ anonymized (re-identification risk). Split:
 - The local unified database at `data/store/agathe.db` holds the live corpus, search index,
   active dialogue journals and evaluation registry. Migrate existing stores with parity
   checks before retiring their old files. Frozen evidence and public exports stay separate.
+- The owner approved encrypted backups of the full private data directory to the self-hosted
+  RustFS bucket and a queryable replica of the unified store there. [Sync and recovery](rustfs.md)
 
 ## 6. Model stack
 
@@ -170,7 +172,8 @@ rates 2e-5/1e-3, equal task weighting and training-only class balancing.
 
 The optional `learned` extra stays outside application imports. All artifacts,
 provenance, split membership and structured SQLite state stay under ignored
-`data/experiments/learned/`; nothing is uploaded or replaces live artifacts.
+`data/experiments/learned/`. The private RustFS backup includes these files. They remain
+outside public releases and live artifacts.
 The two-hour local computation ceiling includes pilot, encoding, training,
 calibration and evaluation. Reserve evaluation time first, then choose a common
 epoch count (at most three) for seeds 0, 1 and 2. Incomplete comparisons have no

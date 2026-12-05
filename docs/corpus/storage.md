@@ -1,6 +1,7 @@
 # Private corpus and model storage
 
-The configured `AGAVUS_DATA_DIR` defaults to `data/`.
+The configured `AGAVUS_DATA_DIR` defaults to `data/`. The store host backs up this entire private
+directory to the owner's self-hosted RustFS bucket. [Backup and restore](../rustfs.md)
 
 | Path relative to the data directory | Contents |
 | --- | --- |

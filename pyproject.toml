@@ -56,6 +56,10 @@ dev = [
     "trl>=1.19",
     "peft>=0.22",
     "datasets>=4",
+    "pylance==15.0.0",
+]
+store-sync = [
+    "pylance==15.0.0",
 ]
 
 [project.scripts]

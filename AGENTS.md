@@ -17,6 +17,7 @@ Implement against the design docs, not from scratch ideas.
 | GPU training sessions | `docs/gpu-session.md` (renting and deleting need explicit flags) |
 | LLM lab | `docs/llm-lab.md` (isolation and data rules) |
 | Agathe store, status dashboard | `docs/store.md`, `docs/status.md` (verdict authority rules) |
+| RustFS, unified-store sync, private data backups | [RustFS credentials, sync and recovery](docs/rustfs.md) |
 
 ## Commands
 
