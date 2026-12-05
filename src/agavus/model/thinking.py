@@ -258,7 +258,7 @@ def salt(*texts: str) -> str:
   return hashlib.sha256("\n".join(texts).encode()).hexdigest()[:10]
 
 
-def _cached(path: Path, ask: Callable[[], tuple[str, str]]) -> Row:
+def cached(path: Path, ask: Callable[[], tuple[str, str]]) -> Row:
   """The JSON reply `ask` gets from OpenRouter, kept at `path` so a rerun repeats no call."""
   if not path.is_file():
     _, raw = ask()
@@ -287,7 +287,7 @@ def checked(context: Row, cache: Path) -> tuple[str, str, str]:
   # tokens, 2026-12-04); those get one try with its reasoning off.
   for effort in (WRITER_EFFORT, "none"):
     try:
-      trace = _cached(
+      trace = cached(
         cache / "traces" / f"{key}-{salt(TEACHER)}.json",
         partial(
           openrouter.ask,
@@ -316,7 +316,7 @@ def checked(context: Row, cache: Path) -> tuple[str, str, str]:
     try:
       payload = _payload(context, {"pensamento": thought, "resposta": answer})
       verdicts.append(
-        _cached(
+        cached(
           cache / "reviews" / judge / f"{key}-{salt(RUBRIC, thought, answer)}.json",
           partial(openrouter.ask, openrouter.MODELS[judge], RUBRIC, payload, REVIEW_SCHEMA),
         )

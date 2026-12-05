@@ -164,6 +164,17 @@ fails, so Agathe stops answering "explique…" with a bare quote; the teacher is
 apply and take a position, never to transcribe. Six of the owner's chat questions
 (`owner-canary-prompts.jsonl`) are scored every round and read.
 
+v2.7 also gets a per-article first stage, after Mangaba Jurídico 8B (Qwen3-8B LoRA, 2026: one
+question per article with the article shown, then excerpts with distractors; content score 4.23
+against 3.50 for its base with the same search, by its own judge, unverified). For each of the
+338 articles in force of the domain statutes (Civil Code family book, Leis 11.340, 12.318,
+13.058, 14.994), the teacher writes one realistic first-person question and a firm answer that
+explains the article in plain words, applies it and cites only it (excerpt [1]); the same
+citation, bare-quote, deferral and review gates apply, and questions close to a benchmark or
+canary question are dropped (`python -m agavus.model.article_stage`, `lab/sft/v2.7-articles`).
+Stage 1 trains on those rows; stage 2 trains the v2.7 set starting from that adapter
+(`--continue-from`). Jev preferred one question per article to two or four (0.78).
+
 **Round 2 — rejection sampling from v2.6 (~R$ 30-40).** 4 samples per question with thinking at
 temperature 0.7 (base answers reused), keep the best that pass the same filters and the judges,
 SFT again. Fixes style drift toward the teacher and teaches her own successful reasoning.
