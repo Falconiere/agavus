@@ -49,6 +49,7 @@ WRITER_EFFORT = "low"  # when an OpenRouter model writes; the CLIs (writers.py) 
 GOOD = 4  # correctness and firmness every reviewer must give an answer
 WORKERS = 24  # OpenRouter calls in flight: each trace waits ~20 s on the writer
 CLI_WORKERS = 8  # subscription CLI calls in flight: more hit their rate limits
+SECOND_WRITER = "Muse"  # rewrites a dropped trace; Claude refuses to write reasoning traces
 THINKING = {"enable_thinking": True}
 PAIR = 2  # a question and its answer
 DEFERS = re.compile(r"não (?:trazem|traz|contêm|contém|respondem|responde|bastam|tratam)", re.I)
@@ -278,8 +279,9 @@ def approved(verdicts: Sequence[Row]) -> bool:
   )
 
 
-def checked(context: Row, cache: Path) -> tuple[str, str, str]:
-  """(verdict, thought, answer): 'kept', or why the trace was dropped."""
+def checked(context: Row, cache: Path, writer: str = WRITER) -> tuple[str, str, str]:
+  """(verdict, thought, answer): 'kept', or why the trace was dropped. Another writer than
+  the default keeps its traces in its own folder."""
   key = str(context["id"])
   trace: Row | None = None
   failure = ""
@@ -288,8 +290,8 @@ def checked(context: Row, cache: Path) -> tuple[str, str, str]:
   for effort in (WRITER_EFFORT, "none"):
     try:
       trace = cached(
-        cache / "traces" / f"{key}-{salt(TEACHER)}.json",
-        asker(WRITER, TEACHER, _payload(context), TRACE_SCHEMA, effort),
+        cache / "traces" / ("" if writer == WRITER else writer) / f"{key}-{salt(TEACHER)}.json",
+        asker(writer, TEACHER, _payload(context), TRACE_SCHEMA, effort),
       )
       break
     except FAILURES as error:
@@ -328,6 +330,12 @@ def write_traces(data: Path) -> int:
   workers = WORKERS if WRITER in openrouter.MODELS else CLI_WORKERS
   with futures.ThreadPoolExecutor(workers) as pool:
     results = list(pool.map(lambda context: checked(context, cache), contexts))
+    # Qwen kept 696 of 1,606 (2026-12-05), most others citing what was not shown: each dropped
+    # trace is written once more by a second writer (Jev 0.52).
+    again = [n for n, (verdict, _, _) in enumerate(results) if verdict != "kept"]
+    second = pool.map(lambda n: checked(contexts[n], cache, SECOND_WRITER), again)
+    for n, result in zip(again, second, strict=True):
+      results[n] = result
   kept = []
   for context, (verdict, thought, answer) in zip(contexts, results, strict=True):
     if verdict == "kept":
