@@ -34,6 +34,11 @@ SYSTEM = (
   "Nas buscas escreva só o tema jurídico, nunca nomes, documentos ou fatos pessoais. Quando "
   "tiver o bastante, pare sem responder."
 )
+NUDGE: dict[str, object] = {
+  "role": "user",
+  "content": "Pesquise antes de parar: chame search_law e search_precedents com o tema "
+  "jurídico da pergunta e, se ela envolve uma criança, search_psychology.",
+}
 type Turns = Sequence[tuple[str, str]]
 type Find = Callable[[str], Sequence[Hit]]
 type Steps = Generator[str, None, list[Hit]]  # notes for the chat, then the excerpts found
@@ -157,7 +162,8 @@ def research(url: str, model: str, tools: Tools, question: str, earlier: Turns) 
   messages += [{"role": role, "content": text} for role, text in earlier[-4:]]
   messages.append({"role": "user", "content": question})
   found: dict[str, Hit] = {}
-  for _ in range(ROUNDS):
+  nudged, rounds = False, 0
+  while rounds < ROUNDS:  # a nudge (below) does not count as a round
     body = {
       "model": model,
       "messages": messages,
@@ -172,7 +178,14 @@ def research(url: str, model: str, tools: Tools, question: str, earlier: Turns) 
       break
     calls = message.get("tool_calls")
     if not isinstance(calls, list) or not calls:
-      break
+      if found or nudged:
+        break
+      # Always on (owner, 2026-12-05): Gemma often answered without searching, so it is asked
+      # once to search; mlx_lm.server has no tool_choice to require a call.
+      nudged = True
+      messages += [{"role": "assistant", "content": str(message.get("content") or "")}, NUDGE]
+      continue
+    rounds += 1
     messages.append({"role": "assistant", "content": "", "tool_calls": calls})
     for call in calls:
       name = str(call.get("function", {}).get("name", ""))

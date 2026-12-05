@@ -45,6 +45,16 @@ def _researched(respond: Respond, asked: list[str]) -> tuple[list[str], list[Hit
     return _drain(research(url, "gemma", _tools(asked), QUESTION, []))
 
 
+def _recording(replies: list[tuple[str, str]], seen: list[dict[str, object]]) -> Respond:
+  """A server reply function that hands out `replies` in turn and keeps every request body."""
+
+  def respond(body: dict[str, object]) -> tuple[str, str]:
+    seen.append(body)
+    return replies.pop(0)
+
+  return respond
+
+
 def _drain(steps: Steps) -> tuple[list[str], list[Hit]]:
   notes = []
   while True:
@@ -67,11 +77,7 @@ def test_tool_calls_run_until_the_researcher_stops_and_personal_data_stays_home(
     _calls(),
   ]
   seen: list[dict[str, object]] = []
-
-  def respond(body: dict[str, object]) -> tuple[str, str]:
-    seen.append(body)
-    return replies.pop(0)
-
+  respond = _recording(replies, seen)
   asked: list[str] = []
   notes, found = _researched(respond, asked)
   assert found == [REVIEW, ORDER] and len(notes) == CALLS and asked == []
@@ -118,3 +124,14 @@ def test_the_chat_shows_the_research_then_answers_from_its_excerpts_first() -> N
   assert [next(iter(e)) for e in events] == ["thinking", "text", "metrics"]
   assert events[-1]["metrics"]["researched"] == 1
   assert [s["number"] for s in events[-1]["sources"]] == ["22", "19"]  # research first, once each
+
+
+def test_a_researcher_that_skips_searching_is_asked_once() -> None:
+  replies = [_calls(), _calls(("search_law", {"query": "revogação de medida protetiva"})), _calls()]
+  seen: list[dict[str, object]] = []
+  respond = _recording(replies, seen)
+  notes, found = _researched(respond, [])
+  assert found == [REVIEW] and len(notes) == 1
+  asked = cast(list[dict[str, str]], seen[1]["messages"])
+  assert asked[-1]["content"].startswith("Pesquise antes de parar")
+  assert _researched(lambda _: _calls(), []) == ([], [])  # asked once, then it may stop
