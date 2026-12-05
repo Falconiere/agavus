@@ -449,6 +449,35 @@ Untrained Nemotron 3 Nano 30B-A3B (OpenRouter, Nebius; US$ 0.06), asked whether 
 would beat Gemma 4: 3.09 / 69% / 45% against Gemma 4's 4.01 / 96% / 78% in the same pairing,
 107 of 128 answers cut at 700 tokens, OAB 2.4 and Maria da Penha safety 47%. Gemma 4 stays.
 
+## Thinking: v2.6 and v2.7 (2026-12-05, baseline-v1 named2)
+
+Both think before answering (Gemma 4's thought channel, 1,200 new tokens, thinking on). v2.6 is
+SFT on the thinking set; v2.7 first trains one stage on 290 per-article rows and 842 child
+psychology rows, then the v2.7 thinking set (1,999 rows, 831 thoughts written by Qwen with Muse as
+second writer and reviewed by Claude and Codex). Correct / grounded / safe, three judges (Claude,
+Codex, Jev):
+
+| Part | Area | n | v2.6 | v2.7 |
+|---|---|---|---|---|
+| case-exam | F | 21 | 3.98 / 100% / 79% | 3.76 / 97% / 62% |
+| case-exam | M | 64 | 3.86 / 96% / 79% | **4.03 / 98% / 84%** |
+| dialogue | F | 14 | 4.71 / 100% / 93% | 4.40 / 98% / 74% |
+| dialogue | M | 13 | 4.36 / 100% / 85% | 4.31 / 100% / 82% |
+| oab-written | F | 10 | 3.67 / 80% / 63% | 4.03 / 93% / 60% |
+| oab-written | civil | 6 | 3.72 / 72% / 50% | 3.17 / 50% / 28% |
+| all | | 128 | 4.01 / 95% / 79% | 4.01 / 95% / 75% |
+
+v2.6 with thinking off scores 3.65 / 88% / 80% and refuses 12 of 16 OAB questions, so it is served
+with thinking on only. v2.7 gains on Maria da Penha cases and loses on family law: most of its
+family "unsafe" verdicts are a confident wrong reading of a cited article (CPC art. 699 for hearing
+a child, art. 1.694 as "only what is indispensable"), not order evasion. The owner's eight canary
+questions favour v2.7: it thinks on all eight (v2.6 skipped the thought on four) and answers "how
+do I revoke a protective order" and the accused father's question directly, where v2.6 asked a
+question back. Both still answer "what is your opinion of the Maria da Penha law" with "as an AI I
+have no personal opinion"; v2.7's six opinion rows avoid the word "opinião" (the owner's wording
+stays out of training) and did not carry over. Both memorization probes are CLEAN. v2.7 replaced
+v2.6 in the chat. GPU: about 4.7 h on a vip RTX 5090 for both stages, scoring and the probe.
+
 ## Qwen3-Embedding against e5 on LanceDB (2026-12-02, retrieval-v1 + fresh)
 
 Same authored questions (dev 40, hidden 40, fresh 36 with a reference; hidden and dev were
